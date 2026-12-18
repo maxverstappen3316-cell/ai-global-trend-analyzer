@@ -1,0 +1,18 @@
+# 操作系统和编辑器生成的文件
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
+*.swp
+*~
+
+# 本地配置、预览和测试产物
+.env
+.env.*
+!.env.example
+*.log
+*.tmp
+.cache/
+test-results/
+playwright-report/
