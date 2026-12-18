@@ -1448,12 +1448,24 @@
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       return response.json();
     }
+    let statusUpdatedRaw = '';
     function setDataStatus(mode, text, updated = '') {
       const badge = $('#dataStatus');
       badge.dataset.mode = mode;
       $('#statusText').textContent = text;
+      statusUpdatedRaw = updated;
       $('#dataUpdated').textContent = updated;
     }
+    /* 顶栏"x 分钟前 · HH:MM UTC"里的相对时间会随真实时间走：
+       每 30 秒按 liveLastUpdated 重算一次，不用重新拉数据也能看到它在变 */
+    function refreshDataUpdated() {
+      if (!liveLastUpdated) return;
+      const lag = Math.max(0, Math.floor((Date.now() - liveLastUpdated) / 60000));
+      const fresh = lag < 2 ? '刚刚' : `${lag} 分钟前`;
+      $('#dataUpdated').textContent =
+        `${fresh} · ${new Date(liveLastUpdated).toISOString().slice(11, 16)} UTC`;
+    }
+    setInterval(refreshDataUpdated, 30000);
     let refreshingLiveData = false;
     async function refreshLiveData() {
       if (refreshingLiveData) return;
@@ -1494,13 +1506,16 @@
           ? (requests[1].value.events || []).map(event => latestGeometryPoint(event)?.time).filter(Boolean).map(Date.parse).filter(Number.isFinite)
           : [];
         const nasaTime = nasaTimes.length ? Math.max(...nasaTimes) : NaN;
-        const updateTime = gdeltTime || usgsTime || nasaTime || Date.now();
+        /* updateTime 取各源里最新的那个（之前优先取 GDELT，GDELT 官方批次常比 NASA/USGS 慢，
+           于是顶栏的"几分钟前 / HH:MM UTC"会一直卡在 GDELT 批次时间上，刷新也不变） */
+        const sourceTimes = [gdeltTime, usgsTime, nasaTime].filter(Number.isFinite);
+        const updateTime = sourceTimes.length ? Math.max(...sourceTimes) : Date.now();
         liveLastUpdated = updateTime;
         const lagMinutes = Math.max(0, Math.floor((Date.now() - updateTime) / 60000));
         const freshness = lagMinutes < 2 ? '刚刚' : `${lagMinutes} 分钟前`;
         const gdeltDelayed = Number.isFinite(gdeltTime) && (Date.now() - gdeltTime) > 30 * 60 * 1000;
         const mode = available.length === 3 && !gdeltDelayed ? 'live' : 'partial';
-        const statusText = gdeltDelayed ? `GDELT 延迟 ${lagMinutes}分` : `LIVE · ${available.length} 源`;
+        const statusText = gdeltDelayed ? `GDELT 延迟 ${Math.max(0, Math.floor((Date.now() - gdeltTime) / 60000))}分` : `LIVE · ${available.length} 源`;
         const sourceFreshness = [
           Number.isFinite(gdeltTime) ? `GDELT ${relativeTime(new Date(gdeltTime).toISOString())}` : '',
           Number.isFinite(nasaTime) ? `NASA ${relativeTime(new Date(nasaTime).toISOString())}` : '',
