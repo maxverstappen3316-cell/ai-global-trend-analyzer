@@ -1,0 +1,2307 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#070b16">
+  <meta name="description" content="在世界地图上查看 GDELT 全球新闻、NASA 自然事件与 USGS 地震公开数据。无需 API 密钥，提供来源链接和采集时间。">
+  <title>AI Global Trend Analyzer · 全球热点分析</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Ccircle cx='20' cy='20' r='16' fill='%230e5cc9'/%3E%3Cpath d='M3 26 14 15 21 22 36 7M5 33 14 24 21 30 33 18' fill='none' stroke='%237deaff' stroke-width='4'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+  <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/countries-50m.json" crossorigin="anonymous">
+  <!-- 预编译的 Tailwind CSS，直接用于静态页面，无需在浏览器内编译。 -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css"
+        onerror="this.onerror=null; this.href='https://unpkg.com/tailwindcss@2.2.19/dist/tailwind.min.css'"
+        integrity="sha384-HtMZLkYo+pR5/u7zCzXxMJP6QoNnQJt1qkHM0EaOPvGDIzaVZbmYr/TlvUZ/sKAg" crossorigin="anonymous">
+  <script id="echartsCDN" defer src="https://cdn.jsdelivr.net/npm/echarts@5.6.0/dist/echarts.min.js"
+          integrity="sha384-pPi0zxBAoDu6+JXW/C68UZLvBUUtU+7zonhif43rqj7pxsGyqyqzcian2Rj37Rss" crossorigin="anonymous"></script>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #070b16;
+      --card: #0d1526;
+      --blue: #0f3460;
+      --ice: #38bdf8;
+      --hot: #ff3b4e;
+      --glow: #ff5c6c;
+      --text: #f1f6ff;
+      --secondary: #abbbd2;
+      --muted: #8598b4;
+      --line: #1c3150;
+      --mint: #2dd4ac;
+      --gap: clamp(14px, 1.32vw, 22px);
+      --pad: clamp(20px, 1.9vw, 32px);
+      --radius: 16px;
+      --header: 74px;
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    html { scroll-behavior: smooth; scroll-padding-top: calc(var(--header) + 16px); }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: radial-gradient(ellipse at 50% 16%, #0d1f3a70, transparent 68%), var(--bg);
+      color: var(--text);
+      font: 14px/1.55 "Inter", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+      -webkit-font-smoothing: antialiased;
+      font-variant-numeric: tabular-nums;
+    }
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      background-image: linear-gradient(#448cf207 1px, transparent 1px), linear-gradient(90deg,#448cf207 1px,transparent 1px);
+      background-size: 44px 44px;
+    }
+    a { color: inherit; text-decoration: none; }
+    button, input, select { color: inherit; font: inherit; }
+    button, select, a { -webkit-tap-highlight-color: transparent; }
+    button { background: none; padding: 0; border: none; cursor: pointer; }
+    button, a, select { transition: color .18s, background-color .18s, border-color .18s, box-shadow .18s; }
+    button:disabled { opacity: .4; cursor: default; }
+    :focus-visible { outline: 2px solid var(--ice); outline-offset: 3px; }
+    ::selection { background: #195881; color: white; }
+    h1, h2, h3, p { margin: 0; }
+    .icon { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+    .shell { width: min(92.5%, 1728px); margin-inline: auto; }
+    .skip-link { position: fixed; left: 12px; top: -80px; z-index: 60; padding: 9px 16px; background: var(--blue); border-radius: 8px; }
+    .skip-link:focus { top: 12px; }
+    .panel {
+      position: relative;
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      box-shadow: inset 0 1px 0 #648eff06, 0 0 18px #1074cd06;
+    }
+    .topbar {
+      position: sticky;
+      z-index: 30;
+      top: 0;
+      background: #080e1cf5;
+      border-bottom: 1px solid #192b45;
+      backdrop-filter: blur(16px);
+    }
+    .header-grid {
+      min-height: var(--header);
+      display: grid;
+      grid-template-columns: auto minmax(212px, 1fr) auto auto;
+      gap: clamp(14px, 2vw - 5px, 40px);
+      align-items: center;
+    }
+    .brand { gap: 10px; font-size: clamp(18px, 1.49vw, 24px); font-weight: 700; letter-spacing: -.55px; white-space: nowrap; }
+    .brand-mark { width: 39px; height: 39px; flex: none; filter: drop-shadow(0 2px 10px #168dff2e); }
+    .search-box {
+      width: 100%;
+      max-width: 460px;
+      height: 39px;
+      gap: 8px;
+      margin: 0 auto;
+      padding-left: 13px;
+      background: #0d1729;
+      color: var(--muted);
+      border-radius: 9px;
+      border: 1px solid #223551;
+      transition: border-color .2s, box-shadow .2s;
+    }
+    .search-box:focus-within { border-color: #299ed5; box-shadow: 0 0 0 3px #38bdf811; }
+    #submitSearch {
+      margin-right: -1px; flex: none; display: grid; place-items: center;
+      height: calc(100% + 2px); width: 41px; border-radius: 0 9px 9px 0;
+      background: #112b47; color: #73d4ff; font-size: 18px; border: 1px solid #234463;
+    }
+    #submitSearch:hover, .search-box:focus-within #submitSearch { background: #164468; color: #b4edff; }
+    #search { color: var(--text); width: 100%; min-width: 0; font-size: 13px; background: transparent; border: none; outline: none; }
+    #search::placeholder { color: #8192ac; }
+    #search::-webkit-search-cancel-button { display: none; }
+    .shortcut { font: 13px/19px ui-monospace, monospace; border: 1px solid #30415b; border-radius: 4px; text-align: center; min-width: 20px; }
+    #clearSearch { padding: 5px 3px; font-size: 16px; }
+    #clearSearch:hover { color: white; }
+    .categories { align-self: stretch; gap: clamp(12px, 3.5vw - 33px, 32px); }
+    .category { position: relative; white-space: nowrap; padding: 0 2px; color: var(--secondary); font-weight: 500; font-size: 15px; }
+    .category:hover { color: white; }
+    .category[aria-pressed="true"] { color: var(--ice); font-weight: 600; }
+    .category[aria-pressed="true"]::after {
+      content: ""; position: absolute; bottom: -1px; left: 0; right: 0;
+      height: 3px; background: var(--ice); border-radius: 5px; box-shadow: 0 -2px 14px #38bdf870;
+    }
+    .github { font-weight: 600; font-size: 14px; gap: 8px; border-radius: 9px; padding: 8px 14px; border: 1px solid #263953; background: #101b2c; }
+    .github svg { width: 19px; height: 19px; }
+    .github:hover, .map-button:hover:not(:disabled), .close-btn:hover { color: white; background: #142b44; border-color: #35608d; }
+    main { padding: 24px 0 30px; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap); }
+    .map-panel {
+      height: clamp(398px, 64vh, 1000px);
+      isolation: isolate;
+      overflow: hidden;
+      border-color: #203856;
+      background:
+        radial-gradient(ellipse at 52% 42%, #11305580, transparent 74%),
+        linear-gradient(160deg, #0b1629, #080f20 64%, #0a1324);
+    }
+    .map-panel::before {
+      content: ""; position: absolute; inset: 0;
+      background-image: linear-gradient(#619ddd0b 1px, transparent 1px), linear-gradient(90deg,#619ddd0b 1px,transparent 1px);
+      background-size: 50px 50px;
+      background-position: center;
+      mask-image: radial-gradient(ellipse at center, #000 50%, #0006);
+    }
+    .map-head { position: absolute; top: 20px; left: var(--pad); right: var(--pad); z-index: 5; pointer-events: none; }
+    h1 { font-size: clamp(21px, 1.74vw, 28px); font-weight: 700; letter-spacing: .02em; line-height: 1.4; }
+    .demo-badge { gap: 6px; font: 600 11px/20px "Segoe UI", sans-serif; letter-spacing: .55px; color: #44e0b2; padding: 0 8px; background: #0e302fdd; border: 1px solid #18524c; border-radius: 6px; white-space: nowrap; }
+    .demo-badge[data-mode="loading"] { color: #8bd7ff; background: #102b40dd; border-color: #24567b; }
+    .demo-badge[data-mode="partial"] { color: #ffd18a; background: #382c18dd; border-color: #70521f; }
+    .demo-badge[data-mode="demo"] { color: #ff909c; background: #3b2029dd; border-color: #773744; }
+    .status-light { width: 6px; height: 6px; background: currentColor; border-radius: 50%; box-shadow: 0 0 8px #2ce6b59c; }
+    .demo-badge[data-mode="loading"] .status-light { box-shadow: 0 0 8px #38bdf8a0; }
+    .demo-badge[data-mode="demo"] .status-light { box-shadow: 0 0 8px #ff5c6caa; }
+    .map-clock { color: #95abc8; font-size: 13px; letter-spacing: .035em; gap: 7px; }
+    .map-clock .icon { font-size: 16px; }
+    #dataUpdated { color: #8298b5; font-size: 11px; white-space: nowrap; }
+    #refreshData[aria-busy="true"] svg { animation: spin .9s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .map-button { pointer-events: auto; display: grid; place-items: center; width: 36px; height: 36px; background: #0e1b30eb; color: #b7cbe5; border: 1px solid #253d5e; border-radius: 8px; font-size: 18px; }
+    .map-controls { position: absolute; z-index: 5; bottom: 23px; right: var(--pad); flex-direction: column; gap: 9px; }
+    .zoom-pair { display: flex; flex-direction: column; border-radius: 8px; background: #0e1b30eb; border: 1px solid #253d5e; }
+    .zoom-pair .map-button { width: 34px; height: 34px; border: none; border-radius: 7px; background: none; }
+    .zoom-pair::before { content: ""; display: block; order: 1; background: #233957; margin-inline: 6px; height: 1px; }
+    #zoomOut { order: 2; }
+    .map-legend { position: absolute; bottom: 24px; left: var(--pad); z-index: 4; font-size: 12px; color: var(--secondary); gap: 17px; }
+    .map-legend .level { display: inline-flex; align-items: center; gap: 7px; }
+    .map-legend i { display: inline-block; border-radius: 50%; width: var(--d); height: var(--d); background: var(--glow); box-shadow: 0 0 8px #ff3b4e9e; }
+    .map-legend b { color: #c1d0e4; font-weight: 500; font-size: 13px; }
+    #geo, #points, #atlas { position: absolute; inset: 0; }
+    #geo { filter: drop-shadow(0 1px 7px #1b70ce32); }
+    #points { pointer-events: none; }
+    #atlas { cursor: grab; touch-action: pan-y; }
+    #atlas:active { cursor: grabbing; }
+    #atlas.zoomed, .expanded #atlas { touch-action: none; }
+    .map-panel.expanded { position: fixed; inset: 0; width: 100%; height: 100dvh; border: 0; border-radius: 0; z-index: 50; }
+    body:has(.expanded), body:has(dialog[open]) { overflow: hidden; }
+    .map-message {
+      position: absolute; z-index: 4; top: 50%; left: 50%; transform: translate(-50%,-50%);
+      display: flex; gap: 10px; align-items: center; flex-direction: column; white-space: nowrap;
+      padding: 16px 25px; background: #0a1528ed; color: var(--secondary); border-radius: 12px; border: 1px solid var(--line);
+    }
+    .text-link { color: var(--ice); font-weight: 500; }
+    .text-link:hover { color: #99e4ff; }
+    .empty-actions { display: flex; align-items: center; gap: 16px; }
+    .empty-actions button { min-height: 36px; font-size: 13px; }
+    .empty-actions .primary {
+      display: inline-flex; align-items: center; gap: 6px; padding: 0 12px;
+      background: #0f3460; border: 1px solid #255986; color: #9de1ff; border-radius: 8px;
+    }
+    .empty-actions .primary:hover { color: white; background: #164577; border-color: #3583bb; }
+    .empty-actions .primary .icon { color: inherit; font-size: 14px; }
+    /* 城市按钮由 ECharts 投影定位，命中区域和脉冲分开绘制。 */
+    .marker {
+      position: absolute;
+      width: 32px; height: 32px; max-width: var(--hit); max-height: var(--hit);
+      border-radius: 50%;
+      transform: translate(-50%,-50%);
+      display: grid; grid-template: 100% / 100%; place-items: center;
+      pointer-events: auto;
+      touch-action: manipulation;
+    }
+    .core, .core::before, .core::after { border-radius: 50%; pointer-events: none; }
+    .core {
+      position: relative;
+      background: radial-gradient(circle, #ff8d92 0%, #ff5666 46%, var(--hot) 82%);
+      height: var(--size); width: var(--size);
+      box-shadow: 0 0 3px #ff6473, 0 0 10px #ff354be0, 0 0 20px #ff223899;
+      transition: transform .2s;
+    }
+    .core::before, .core::after { position: absolute; content: ""; inset: -38%; }
+    .core::before { background: #ff3b4e25; border: 1px solid #ff637457; }
+    .pulse .core::after { border: 1px solid #ff6573; background: #ff374c14; animation: ripple 2.9s ease-out var(--lag) infinite; }
+    .pulse .core { box-shadow: 0 0 5px #ff5c6c, 0 0 16px #ff3048, 0 0 32px #ff2b42af; }
+    @keyframes ripple {
+      0% { transform: scale(.72); opacity: .92; }
+      80%, 100% { transform: scale(2.2); opacity: 0; }
+    }
+    .city {
+      display: block; position: absolute; pointer-events: none;
+      top: calc(50% + var(--size) * .5 + 6px);
+      font-size: 12px; font-weight: 500; color: #e7f3ff; white-space: nowrap;
+      text-shadow: 0 1px 3px #03091c, 0 0 6px #030817, 0 0 12px #030817;
+    }
+    .marker:hover, .marker:focus-visible, .marker.active { z-index: 3; }
+    .marker:is(:hover,:focus-visible,.active) .core { transform: scale(1.25); }
+    .marker.active .core::before { inset: -65%; border: 2px solid #aaeaff; box-shadow: 0 0 14px #38bdf8aa; background: transparent; }
+    .marker.active .city { color: white; font-weight: 700; }
+    .map-tip {
+      z-index: 8; position: absolute; width: min(288px, 89%); pointer-events: none;
+      border-radius: 12px; padding: 14px 16px;
+      background: #0c192df7; border: 1px solid #35577d;
+      box-shadow: 0 12px 34px #0007; backdrop-filter: blur(10px);
+    }
+    .tip-title { margin-block: 6px 9px; font-size: 14px; font-weight: 600; line-height: 1.55; }
+    .subtle { color: var(--muted); font-size: 13px; }
+    .heat { color: var(--glow); display: inline-flex; align-items: center; gap: 5px; font-weight: 600; font-size: 16px; }
+    .heat .icon { fill: currentColor; stroke-width: 1.2; }
+    .trend { font-size: 12px; display: inline-flex; align-items: center; gap: 3px; line-height: 22px; padding: 0 7px; border-radius: 5px; font-weight: 500; flex-shrink: 0; }
+    .trend .icon { font-size: 14px; stroke-width: 2.1; }
+    .surge { color: #ff6879; background: #ff3b4e1a; }
+    .rising { color: #ffac63; background: #ff903216; }
+    .stable { color: #72ccff; background: #38bdf814; }
+    .cooling { color: #46d8bd; background: #2dd4ac14; }
+    .stats-grid, .analysis-grid { display: grid; gap: var(--gap); }
+    .stats-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .stat {
+      min-height: 112px;
+      display: flex; align-items: center;
+      padding: 20px clamp(17px, 1.6vw, 30px);
+      gap: clamp(12px, 1.1vw, 21px);
+      overflow: hidden;
+      background: radial-gradient(ellipse at 0 40%, rgb(var(--accent) / 5%), transparent 80%), var(--card);
+    }
+    .stat-icon {
+      width: 44px; height: 44px; border-radius: 12px;
+      display: grid; place-items: center; flex-shrink: 0;
+      color: rgb(var(--accent)); background: rgb(var(--accent) / 10%);
+      border: 1px solid rgb(var(--accent) / 11%); font-size: 23px;
+    }
+    .stat-label { font-size: 14px; color: var(--secondary); line-height: 1.5; white-space: nowrap; }
+    .stat-value { margin-top: 7px; font-size: 30px; line-height: 1.15; font-weight: 650; letter-spacing: -.02em; }
+    #hottest { font-size: clamp(22px, 1.8vw, 28px); line-height: 34px; letter-spacing: .02em; white-space: nowrap; }
+    #hottest.long-name { font-size: 20px; white-space: normal; line-height: 1.4; }
+    .stat:has(.long-name) .sparkline { display: none; }
+    .sparkline { position: absolute; bottom: 23%; right: 6%; width: 31%; height: 42%; color: rgb(var(--accent)); pointer-events: none; }
+    .analysis-grid { grid-template-columns: minmax(0, 1.38fr) minmax(0, 1fr); }
+    .analysis-grid > section { padding: 0 var(--pad) 14px; min-width: 0; }
+    .section-head { min-height: 74px; padding-block: 14px; gap: 8px; }
+    h2 { font-size: 19px; font-weight: 650; line-height: 1.4; letter-spacing: .02em; }
+    .section-head h2 .icon { color: var(--ice); font-size: 21px; }
+    .count { background: #162d47; border-radius: 6px; color: #69ceff; font-size: 12px; padding: 2px 7px; font-weight: 600; }
+    .picker { color: var(--secondary); font-size: 13px; display: inline-flex; align-items: center; position: relative; }
+    .picker select { appearance: none; padding: 6px 30px 6px 12px; background: #101d31; border-radius: 8px; cursor: pointer; border: 1px solid #233856; line-height: 1.45; }
+    .picker select:hover { border-color: #355a82; color: var(--text); }
+    .picker .icon { position: absolute; right: 9px; font-size: 15px; pointer-events: none; }
+    .picker .sort-icon { right: auto; left: 9px; }
+    #sort { padding-left: 30px; }
+    .rank-list {
+      position: relative; height: 354px; overflow: auto; overscroll-behavior-x: contain;
+      scrollbar-width: thin; scrollbar-color: #253c5c transparent;
+      margin: 0 -13px; padding: 1px 8px;
+    }
+    .rank-card {
+      display: flex; align-items: center; border-radius: 10px; margin-bottom: 8px;
+      background: #0d192b; border: 1px solid #192b45; padding-right: 10px;
+      transition: border-color .2s, background-color .2s;
+    }
+    .rank-card:last-child { margin-bottom: 0; }
+    .rank-card:hover { background: #10233b; border-color: #264973; }
+    .rank-card.active { border-color: #2778a5; background: #10283e; box-shadow: inset 3px 0 var(--ice); }
+    .rank-main { flex: 1; min-width: 0; text-align: left; padding: 16px 8px 16px 15px; gap: 14px; border-radius: 8px; }
+    .rank-index { font: italic 700 18px/1 "Segoe UI", sans-serif; min-width: 24px; color: #788da8; }
+    .rank-card:nth-child(1) .rank-index { color: #ff5c6c; }
+    .rank-card:nth-child(2) .rank-index { color: #ffa665; }
+    .rank-card:nth-child(3) .rank-index { color: #f2ca6b; }
+    .rank-title { color: #e7effd; font-weight: 600; font-size: 15px; line-height: 22px; }
+    .rank-meta { color: #8ca0bc; font-size: 12px; gap: 10px; margin-top: 7px; line-height: 19px; }
+    .rank-meta .icon { font-size: 13px; }
+    .rank-meta time { padding-left: 10px; border-left: 1px solid #2e405a; line-height: 1; }
+    .type-chip { color: #69c6ff; background: #1582e221; padding: 0 7px; border-radius: 4px; }
+    .type-chip[data-type="战争冲突"] { color: #ff909c; background: #ff3b4e1c; }
+    .type-chip[data-type="国际事务"] { color: #93aaff; background: #557cff21; }
+    .type-chip[data-type="灾害救援"] { color: #ffac78; background: #f084381f; }
+    .type-chip[data-type="商业经济"] { color: #ffd18a; background: #c580161c; }
+    .type-chip[data-type="社会民生"] { color: #4ad9bf; background: #27b69618; }
+    .type-chip[data-type="科技开源"] { color: #b5a0ff; background: #8c6aff1c; }
+    .rank-value { display: flex; align-items: center; gap: 14px; }
+    .details-link, .close-btn { display: grid; place-items: center; width: 32px; height: 36px; color: var(--muted); font-size: 18px; border-radius: 7px; }
+    .details-link:hover { color: var(--ice); background: #183552; }
+    .empty { display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 12px; color: var(--secondary); height: 100%; }
+    .empty .icon { font-size: 28px; color: var(--muted); }
+    .chart-summary { padding-top: 8px; }
+    #dailyHeat { font-size: 31px; font-weight: 650; margin-right: 12px; line-height: 1.15; }
+    #dailyDelta { font-size: 13px; margin-left: 6px; }
+    .trend-area { position: relative; height: 265px; }
+    #trendChart { height: 100%; width: 100%; }
+    footer { color: #7c91ad; border-top: 1px solid #17273e; padding: 24px 0 32px; font-size: 13px; gap: 12px; }
+    .footer-info { gap: 13px; flex-wrap: wrap; justify-content: center; }
+    .footer-info a { color: #9aafca; }
+    .footer-info a:hover { color: var(--ice); }
+    .footer-info .separator { width: 3px; height: 3px; border-radius: 50%; background: #46607f; }
+    .reveal { animation: appear .45s ease-out backwards; }
+    @keyframes appear { from { opacity: 0; transform: translateY(10px); } }
+
+    /* 浏览器原生模态框处理焦点限制和 Esc，手机采用底部抽屉。 */
+    #detail {
+      padding: 0; border: none; margin: 0 0 0 auto; height: 100dvh; max-height: 100dvh;
+      max-width: min(450px, 95vw); width: 100%;
+      background: #0c1628; color: var(--text);
+      border-left: 1px solid #294260; box-shadow: -20px 0 75px #02071469;
+      overflow: auto; overscroll-behavior: contain;
+    }
+    #detail[open] { animation: slide-in .28s cubic-bezier(.2,.8,.25,1); }
+    #detail::backdrop { background: #02071170; }
+    @keyframes slide-in { from { transform: translateX(100%); } }
+    @keyframes slide-up { from { transform: translateY(100%); } }
+    .drawer-head { position: sticky; top: 0; padding: 22px 26px; border-bottom: 1px solid var(--line); background: #0c1628fa; z-index: 1; }
+    .drawer-head h2 { font-size: 17px; }
+    .close-btn { width: 34px; height: 34px; background: #15243a; color: #b6c9e4; }
+    .drawer-body { padding: 25px 26px calc(28px + env(safe-area-inset-bottom)); }
+    .drawer-body h3 { font-size: 23px; line-height: 1.5; font-weight: 650; margin: 14px 0; }
+    .drawer-body .type-chip { font-size: 13px; display: inline-block; line-height: 24px; padding: 0 9px; }
+    .drawer-meta { color: #9bb0cd; font-size: 13px; gap: 8px 16px; }
+    .drawer-meta .icon { font-size: 15px; }
+    .drawer-heat { margin: 22px 0; padding: 16px 18px; border-radius: 12px; border: 1px solid #5b2f43; background: linear-gradient(110deg,#ff3b4e10,#ff3b4e03); }
+    .drawer-heat .heat { font-size: 25px; }
+    .drawer-subhead { display: flex; align-items: center; gap: 7px; font-size: 16px; font-weight: 600; margin: 25px 0 10px; }
+    .drawer-subhead .icon { color: var(--ice); font-size: 20px; }
+    .summary { font-size: 15px; color: #b8c8e0; line-height: 1.95; }
+    .tag { color: #92cdf6; background: #142b46; font-size: 13px; padding: 4px 9px; border-radius: 6px; }
+    .source-link { padding: 13px 15px; margin: 12px 0; border-radius: 10px; background: #11223a; color: #c6dcfa; border: 1px solid #233e60; }
+    .source-link:hover { color: var(--ice); border-color: #3876a4; }
+    .drawer-note { font-size: 12px; line-height: 1.75; color: var(--muted); }
+    #showInList { gap: 7px; width: 100%; margin-top: 24px; padding: 11px; border-radius: 10px; background: #0f3460; color: #8cd8ff; font-weight: 600; }
+    #showInList:hover { background: #164577; }
+    @media (min-width: 1700px) {
+      :root { --header: 82px; }
+      .stat { min-height: 128px; }
+      .stat-icon { width: 50px; height: 50px; font-size: 26px; }
+      .sparkline { width: 33%; }
+      .category { font-size: 16px; }
+      .city { font-size: 14px; }
+    }
+    @media (max-width: 1370px) {
+      .category { font-size: 14px; }
+    }
+    @media (max-width: 1280px) {
+      .shell { width: 94%; }
+      .sparkline { width: 27%; height: 37%; }
+      .header-grid { gap: 16px; }
+      .github { padding: 9px; }
+      .github span { display: none; }
+      .analysis-grid { grid-template-columns: minmax(0, 1.32fr) minmax(0, 1fr); }
+      .stat { gap: 11px; min-height: 105px; }
+      .stat-label { font-size: 13px; }
+    }
+    @media (max-width: 1160px) {
+      :root { --header: 110px; }
+      .header-grid { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: 63px 47px; gap: 0 24px; }
+      .categories { grid-area: 2 / 1 / 3 / -1; justify-content: space-between; gap: 10px; }
+      .search-box { margin-right: 0; }
+      .github span { display: inline; }
+      .github { padding: 8px 13px; }
+      main { padding-top: 17px; }
+    }
+    @media (max-width: 1100px) {
+      .stat { padding-inline: 14px; }
+      .stat-icon { width: 38px; height: 38px; font-size: 20px; }
+      .sparkline { width: 24%; height: 33%; }
+      .rank-main { gap: 9px; padding-left: 10px; }
+      .rank-value { flex-direction: column; gap: 5px; align-items: flex-end; }
+      .rank-card { padding-right: 3px; }
+      .rank-title { font-size: 14px; }
+      .stat-value { font-size: 27px; }
+      .rank-meta { gap: 7px; }
+      .rank-meta time { padding-left: 7px; }
+    }
+    @media (max-width: 960px) {
+      :root { --radius: 14px; }
+      .stat { align-items: flex-start; flex-direction: column; padding: 15px; gap: 8px; }
+      .stat-icon { position: absolute; left: 14px; top: 16px; font-size: 17px; width: 20px; height: 20px; border: 0; background: none; }
+      .stat-label { margin-left: 25px; line-height: 22px; }
+      .stat-value { margin-top: 9px; }
+      .sparkline { bottom: 22px; width: 35%; right: 9%; }
+      .stat { min-height: 96px; }
+      .analysis-grid { grid-template-columns: minmax(0, 1fr); }
+      .rank-value { flex-direction: row; align-items: center; gap: 16px; }
+      .rank-main { gap: 14px; padding-left: 16px; }
+      .rank-card { padding-right: 10px; }
+      .rank-title { font-size: 15px; }
+      .map-panel { height: clamp(396px, 56vw, 548px); }
+      .map-head { top: 17px; }
+      .map-legend, .map-controls { bottom: 18px; }
+      .city { font-size: 11px; }
+      .marker { width: 26px; height: 26px; }
+      footer { flex-direction: column; text-align: center; }
+    }
+    @media (max-width: 720px) {
+      :root { --pad: 16px; --gap: 12px; --header: 148px; }
+      .shell { width: calc(100% - 32px); }
+      .topbar { position: relative; }
+      html { scroll-padding-top: 12px; }
+      .header-grid { grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 60px 40px 48px; }
+      .brand { gap: 8px; font-size: 18px; }
+      .brand-mark { width: 34px; height: 34px; }
+      .github { grid-area: 1 / 2; padding: 7px 10px; font-size: 13px; }
+      .github svg { width: 17px; height: 17px; }
+      .search-box { grid-area: 2 / 1 / 3 / -1; max-width: none; height: 37px; }
+      #search { font-size: 16px; }
+      #search::placeholder { font-size: 13px; }
+      .categories { grid-area: 3 / 1 / 4 / -1; justify-content: space-between; gap: 0; }
+      .category { font-size: 14px; padding: 0; }
+      main { padding-top: 14px; }
+      .map-panel { height: clamp(308px, 73vw, 384px); }
+      .map-head { top: 14px; }
+      h1 { font-size: 18px; }
+      .demo-badge { font-size: 10px; padding-inline: 6px; line-height: 18px; gap: 5px; }
+      .map-head > div { gap: 9px; }
+      .map-clock { font-size: 11px; letter-spacing: 0; gap: 4px; }
+      .map-clock .icon { display: none; }
+      #dataUpdated { display: none; }
+      .map-controls, .zoom-pair { flex-direction: row; }
+      .map-button { width: 32px; height: 32px; font-size: 17px; }
+      .zoom-pair .map-button { height: 30px; width: 32px; }
+      .zoom-pair::before { width: 1px; height: auto; margin: 5px 0; }
+      .map-legend { gap: 12px; bottom: 21px; font-size: 11px; }
+      .map-legend .level { gap: 5px; }
+      .map-legend b { font-size: 11px; }
+      .map-controls { bottom: 14px; gap: 6px; }
+      .marker { width: 20px; height: 20px; }
+      .marker.active .city { font-size: 12px; }
+      .stats-grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
+      .section-head { min-height: 64px; }
+      h2 { font-size: 17px; }
+      .section-head h2 .icon { font-size: 19px; }
+      .rank-value { align-items: flex-end; flex-direction: column; gap: 4px; }
+      .rank-main { gap: 8px; padding: 12px 4px 12px 9px; }
+      .rank-card { padding-right: 0; }
+      .rank-list { margin-inline: -9px; padding-inline: 4px; height: 340px; }
+      .rank-index { font-size: 15px; min-width: 19px; }
+      .rank-title { font-size: 14px; }
+      .rank-meta { font-size: 11px; gap: 6px; }
+      .rank-meta time { padding-left: 6px; }
+      .rank-meta .type-chip { padding: 0 5px; }
+      .details-link { width: 29px; }
+      .heat { font-size: 14px; gap: 3px; }
+      .rank-card .trend { line-height: 19px; padding-inline: 5px; font-size: 11px; }
+      #detail {
+        margin: auto 0 0; height: auto; max-height: 88dvh; max-width: 100%; border-left: none;
+        border-top: 1px solid #294260; border-radius: 20px 20px 0 0;
+      }
+      #detail[open] { animation-name: slide-up; }
+      .drawer-head { padding: 18px 20px 12px; }
+      .drawer-head::before { content: ""; position: absolute; left: calc(50% - 19px); top: 8px; width: 38px; height: 4px; border-radius: 6px; background: #34506f; }
+      .drawer-body { padding: 18px 20px calc(21px + env(safe-area-inset-bottom)); }
+      .drawer-body h3 { font-size: 20px; }
+      .drawer-heat { margin-block: 16px; padding: 12px 14px; }
+      .drawer-subhead { margin-top: 18px; }
+      .summary { font-size: 14px; }
+      .trend-area { height: 230px; }
+      .footer-info { gap: 7px; }
+      footer { font-size: 12px; }
+    }
+    /* 手机保留所有入口，四列两行，无需横向滑动查找分类。 */
+    @media (max-width: 580px) {
+      :root { --header: 186px; }
+      .header-grid { grid-template-rows: 60px 40px 86px; }
+      .categories { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px 4px; padding: 7px 0; }
+      .category { border-radius: 7px; font-size: 13px; }
+      .category[aria-pressed="true"] { background: #113052; box-shadow: inset 0 0 0 1px #21517d; }
+      .category[aria-pressed="true"]::after { display: none; }
+      .map-message { padding: 15px 18px; }
+    }
+    @media (max-width: 520px) {
+      .github span, .shortcut, .map-clock .date { display: none; }
+      .github { padding: 8px; }
+      .github svg { width: 18px; height: 18px; }
+      .marker { width: 15px; height: 15px; }
+      .stat { min-height: 89px; padding: 12px 13px; }
+      .stat-icon { top: 13px; left: 12px; }
+      .stat-label { font-size: 12px; }
+      .stat-value { font-size: 25px; margin-top: 7px; }
+      .sparkline { bottom: 16px; height: 30%; width: 33%; right: 8%; }
+      #hottest { font-size: 20px; line-height: 30px; }
+      #hottest.long-name { font-size: clamp(14px, 4.45vw, 19px); line-height: 30px; }
+      .rank-title { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+      .rank-meta { flex-wrap: wrap; }
+      .rank-meta time { display: none; }
+      .map-legend { gap: 10px; }
+      .map-legend b { display: none; }
+      .drawer-meta { font-size: 12px; }
+      .footer-info { row-gap: 8px; }
+      .footer-info .separator:last-of-type { display: none; }
+      .footer-info .notice { width: 100%; }
+    }
+    @media (max-width: 380px) {
+      .shell { width: calc(100% - 22px); }
+      :root { --pad: 12px; --gap: 10px; }
+      .header-grid { column-gap: 8px; }
+      .category { font-size: 12px; }
+      .brand { font-size: 16px; }
+      .map-clock { display: none; }
+      .stat:nth-child(2) .sparkline { width: 27%; }
+      .rank-card .rank-index { display: none; }
+    }
+    @media (max-height: 500px) and (orientation: landscape) {
+      .topbar { position: relative; }
+      html { scroll-padding-top: 10px; }
+      .map-panel:not(.expanded) { height: max(315px, 94vh); }
+      .map-head { top: 10px; }
+      .map-controls { bottom: 12px; }
+      .map-legend { bottom: 15px; }
+      .map-head h1 { font-size: 18px; }
+      #detail { height: auto; margin: auto 0 0; max-width: 100%; border-radius: 16px 16px 0 0; max-height: 91dvh; }
+      #detail[open] { animation-name: slide-up; }
+      .drawer-head { padding: 10px 18px; }
+      .drawer-body { padding: 14px 18px 20px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      *, *::before, *::after { animation: none !important; transition: none !important; }
+      .pulse .core::after { transform: scale(1.5); border-color: #ff657355; }
+    }
+  </style>
+</head>
+<body id="top">
+  <!-- 小图标内联复用，不依赖字体图标库。 -->
+  <svg aria-hidden="true" width="0" height="0" style="position:absolute;overflow:hidden" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7.4"/><path d="m16 16 5 5"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></symbol>
+    <symbol id="i-expand" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></symbol>
+    <symbol id="i-shrink" viewBox="0 0 24 24"><path d="M9 4v5H4m16 0h-5V4m0 16v-5h5M4 15h5v5"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.6"/><circle cx="12" cy="12" r="2.5"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2"/></symbol>
+    <symbol id="i-fire" viewBox="0 0 24 24"><path d="M12.4 22a8.2 8.2 0 0 0 8.1-8.2c0-3-1.2-5.6-3.8-8.2.2 2.4-.6 4.2-2.1 5.1C15.6 6 12.4 3.2 9.8 2c.5 5.2-6.1 7.4-6.1 12.5a8 8 0 0 0 8.7 7.5Z"/><path d="M9.1 21c-1.5-2 .2-5.4 2.7-7.4.3 2.5 3.7 3.7 3 7.4"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><path d="M20 10c0 5.6-8 12-8 12s-8-6.4-8-12a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.8"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4.3" ry="9.5"/><path d="M2.5 12h19"/></symbol>
+    <symbol id="i-growth" viewBox="0 0 24 24"><path d="m2.5 17 6-6 4 4 9-9M15 6h6.5v6.5"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v16m-6-6 6 6 6-6"/></symbol>
+    <symbol id="i-up-right" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
+    <symbol id="i-angle" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 3v17h18M6 14l5-5 4 3 6-7"/></symbol>
+    <symbol id="i-rank" viewBox="0 0 24 24"><path d="M4 20v-8h4v8zm6 0V4h4v16zm6 0V9h4v11z"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="M10.2 3c1.2 6.5 2.2 7.7 8.2 9.2-6 1.3-7 2.7-8.2 9.1-1.3-6.4-2.4-7.8-8.2-9.1 5.8-1.5 6.9-2.7 8.2-9.2ZM19 2v6m-3-3h6"/></symbol>
+    <symbol id="i-external" viewBox="0 0 24 24"><path d="M13 4h7v7m0-7L10 14M9 5H4v15h15v-5"/></symbol>
+    <symbol id="i-sort" viewBox="0 0 24 24"><path d="M7 20V4m-4 4 4-4 4 4m6-4v16m-4-4 4 4 4-4"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 7v5h-5M4.8 9a7.5 7.5 0 0 1 12.6-2L20 12M4 17v-5h5m10.2 3a7.5 7.5 0 0 1-12.6 2L4 12"/></symbol>
+  </svg>
+  <a href="#ranking" class="skip-link">跳到热点排行</a>
+  <header class="topbar">
+    <div class="shell header-grid">
+      <a href="#top" class="brand inline-flex items-center" aria-label="AI Global Trend Analyzer 首页">
+        <svg class="brand-mark" viewBox="0 0 44 44" aria-hidden="true">
+          <defs>
+            <linearGradient id="orb" x1="0" y1="0" x2=".8" y2="1">
+              <stop stop-color="#69edff"/><stop offset=".42" stop-color="#1ab1ff"/><stop offset="1" stop-color="#2357ea"/>
+            </linearGradient>
+          </defs>
+          <circle cx="21.5" cy="22.5" r="16.4" fill="url(#orb)"/>
+          <path d="M6 28 17 17l6 4L35 9M9 34l9-9 6 4 14-14" fill="none" stroke="#080e1c" stroke-width="3.2" stroke-linejoin="round"/>
+          <path d="M2 29.5 17 14.8l6 4L37 5.5m-7 0h7v7" fill="none" stroke="#77e6ff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <span>AI Global Trend Analyzer</span>
+      </a>
+      <form id="searchForm" class="search-box flex items-center" role="search">
+        <input id="search" type="search" autocomplete="off" enterkeyhint="search" maxlength="100" placeholder="搜索热点、地区或关键词…" aria-label="搜索热点、地区或关键词" aria-describedby="searchHint">
+        <span id="searchHint" class="sr-only">输入时筛选地图和列表。按回车或点击搜索，若没有可定位热点则前往百度搜索。</span>
+        <kbd class="shortcut" aria-hidden="true">/</kbd>
+        <button type="button" id="clearSearch" aria-label="清空搜索" hidden><svg class="icon"><use href="#i-x"/></svg></button>
+        <button type="submit" id="submitSearch" aria-label="搜索" title="搜索"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg></button>
+      </form>
+      <nav class="categories flex" aria-label="热点分类">
+        <button class="category" aria-pressed="true">全部</button>
+        <button class="category" aria-pressed="false">AI科技</button>
+        <button class="category" aria-pressed="false">战争冲突</button>
+        <button class="category" aria-pressed="false">国际事务</button>
+        <button class="category" aria-pressed="false">商业经济</button>
+        <button class="category" aria-pressed="false">社会民生</button>
+        <button class="category" aria-pressed="false">灾害救援</button>
+        <button class="category" aria-pressed="false">科技开源</button>
+      </nav>
+      <a class="github inline-flex items-center justify-center" href="https://github.com/" target="_blank" rel="noopener noreferrer" aria-label="打开 GitHub（新窗口）">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5a12 12 0 0 0-3.79 23.39c.6.1.82-.26.82-.58v-2.24c-3.34.72-4.04-1.42-4.04-1.42-.55-1.39-1.34-1.76-1.34-1.76-1.09-.74.08-.73.08-.73 1.21.08 1.85 1.24 1.85 1.24 1.07 1.84 2.82 1.31 3.5 1 .11-.78.42-1.31.76-1.61-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.13-.31-.54-1.53.12-3.18 0 0 1.01-.32 3.3 1.23a11.5 11.5 0 0 1 6.01 0c2.29-1.55 3.3-1.23 3.3-1.23.66 1.65.25 2.87.12 3.18a4.64 4.64 0 0 1 1.24 3.22c0 4.61-2.81 5.62-5.49 5.92.43.37.82 1.11.82 2.24v3.29c0 .32.22.69.83.57A12 12 0 0 0 12 .5Z"/></svg>
+        <span>GitHub</span>
+      </a>
+    </div>
+  </header>
+
+  <main class="shell">
+    <section class="panel map-panel" aria-labelledby="mapTitle" id="mapPanel">
+      <div class="map-head flex items-center justify-between">
+        <div class="flex items-center gap-3">
+          <h1 id="mapTitle">全球热点地图</h1>
+          <span class="demo-badge inline-flex items-center" id="dataStatus" data-mode="loading" role="status" aria-live="polite">
+            <i class="status-light" aria-hidden="true"></i><span id="statusText">连接实时数据</span>
+          </span>
+        </div>
+        <div class="flex items-center gap-4">
+          <time id="dataUpdated" title="公开数据源的最近采集时间">正在同步…</time>
+          <button class="map-button" id="refreshData" type="button" title="刷新热点数据" aria-label="刷新热点数据">
+            <svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg>
+          </button>
+          <div class="map-clock flex items-center">
+            <svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg>
+            <time id="clock"></time>
+          </div>
+          <button class="map-button" id="expand" title="全屏地图" aria-label="全屏地图" aria-pressed="false"><svg class="icon"><use href="#i-expand"/></svg></button>
+        </div>
+      </div>
+      <div id="atlas" role="group" aria-label="世界热点分布。拖动平移地图，选择热点查看详情。">
+        <div id="geo" aria-hidden="true"></div>
+        <div id="points"></div>
+      </div>
+      <div class="map-message" id="mapState" role="status">正在加载世界地图…</div>
+      <div class="map-tip" role="tooltip" id="mapTip" hidden></div>
+      <div class="map-legend flex items-center" aria-label="热度等级">
+        <b id="legendTitle">热度等级</b>
+        <span class="level" title="低于 5,000"><i style="--d:6px"></i>低</span>
+        <span class="level" title="5,000 至 7,999"><i style="--d:9px"></i>中</span>
+        <span class="level" title="8,000 及以上"><i style="--d:13px"></i>高</span>
+      </div>
+      <div class="map-controls flex" role="group" aria-label="地图操作">
+        <div class="zoom-pair">
+          <button id="zoomIn" class="map-button" aria-label="放大地图" title="放大地图"><svg class="icon"><use href="#i-plus"/></svg></button>
+          <button id="zoomOut" class="map-button" aria-label="缩小地图" title="缩小地图"><svg class="icon"><use href="#i-minus"/></svg></button>
+        </div>
+        <button id="resetMap" class="map-button" aria-label="重置地图" title="重置地图"><svg class="icon"><use href="#i-target"/></svg></button>
+      </div>
+    </section>
+    <section class="stats-grid" aria-label="热点概览">
+      <article class="panel stat reveal" style="--accent:56 189 248">
+        <div class="stat-icon"><svg class="icon" aria-hidden="true"><use href="#i-fire"/></svg></div>
+        <div><h2 class="stat-label font-normal">热点总数</h2><div class="stat-value" id="total">0</div></div>
+        <svg class="sparkline" aria-hidden="true" viewBox="0 0 110 48" preserveAspectRatio="none"></svg>
+      </article>
+      <article class="panel stat reveal" style="--accent:255 92 108;animation-delay:60ms">
+        <div class="stat-icon"><svg class="icon" aria-hidden="true"><use href="#i-pin"/></svg></div>
+        <div><h2 class="stat-label font-normal">最高热度地区</h2><div class="stat-value" id="hottest">—</div></div>
+        <svg class="sparkline" aria-hidden="true" viewBox="0 0 110 48" preserveAspectRatio="none"></svg>
+      </article>
+      <article class="panel stat reveal" style="--accent:45 212 172;animation-delay:120ms">
+        <div class="stat-icon"><svg class="icon" aria-hidden="true"><use href="#i-growth"/></svg></div>
+        <div><h2 class="stat-label font-normal">今日新增热点</h2><div class="stat-value" id="today">0</div></div>
+        <svg class="sparkline" aria-hidden="true" viewBox="0 0 110 48" preserveAspectRatio="none"></svg>
+      </article>
+      <article class="panel stat reveal" style="--accent:158 135 255;animation-delay:180ms">
+        <div class="stat-icon"><svg class="icon" aria-hidden="true"><use href="#i-globe"/></svg></div>
+        <div><h2 class="stat-label font-normal">覆盖大洲数</h2><div class="stat-value" id="continents">0</div></div>
+        <svg class="sparkline" aria-hidden="true" viewBox="0 0 110 48" preserveAspectRatio="none"></svg>
+      </article>
+    </section>
+    <div class="analysis-grid">
+      <section class="panel" id="ranking" aria-labelledby="rankTitle" tabindex="-1">
+        <div class="section-head flex items-center justify-between">
+          <div class="flex items-center gap-3">
+            <h2 id="rankTitle" class="inline-flex items-center gap-2"><svg class="icon" aria-hidden="true"><use href="#i-rank"/></svg>热点排行</h2>
+            <span class="count" id="rankCount" aria-live="polite"></span>
+          </div>
+          <label class="picker">
+            <svg class="icon sort-icon" aria-hidden="true"><use href="#i-sort"/></svg>
+            <select id="sort" aria-label="热点排序"><option value="heat">按热度</option><option value="latest">按时间</option></select>
+            <svg class="icon" aria-hidden="true"><use href="#i-angle"/></svg>
+          </label>
+        </div>
+        <div class="rank-list" id="rankList" role="list" aria-label="匹配的热点"></div>
+      </section>
+      <section class="panel" aria-labelledby="trendTitle">
+        <div class="section-head flex items-center justify-between">
+          <h2 id="trendTitle" class="inline-flex items-center gap-2"><svg class="icon" aria-hidden="true"><use href="#i-chart"/></svg><span>全球新闻收录趋势</span></h2>
+          <label class="picker">
+            <select id="period" aria-label="实时新闻采集时间范围"><option value="1">近 1 小时</option><option value="2" selected>近 2 小时</option><option value="4">近 4 小时</option></select>
+            <svg class="icon" aria-hidden="true"><use href="#i-angle"/></svg>
+          </label>
+        </div>
+        <div class="chart-summary">
+          <p class="subtle" id="dailyLabel">近 2 小时新闻收录量</p>
+          <div class="mt-2 flex items-baseline"><strong id="dailyHeat">—</strong><span class="subtle" id="dailyDeltaLabel">较上一批次</span><span id="dailyDelta">—</span></div>
+        </div>
+        <div class="trend-area">
+          <div id="trendChart" role="img" aria-label="近 2 小时 GDELT 全球新闻收录量折线图"></div>
+          <div id="chartState" class="map-message" hidden></div>
+        </div>
+      </section>
+    </div>
+  </main>
+  <footer class="shell flex items-center justify-between">
+    <p>© <span id="year"></span> AI Global Trend Analyzer</p>
+    <p class="footer-info inline-flex items-center">
+      <a href="https://opensource.org/license/mit" target="_blank" rel="noopener noreferrer">MIT 开源</a>
+      <i class="separator"></i><a href="https://www.naturalearthdata.com/" target="_blank" rel="noopener noreferrer">地图数据 Natural Earth</a><i class="separator"></i><span class="notice" id="footerNotice">正在连接免费公开数据源，新闻位置按标题地名近似定位。</span>
+    </p>
+  </footer>
+  <dialog id="detail" aria-labelledby="detailTitle">
+    <div class="drawer-head flex items-center justify-between">
+      <h2>热点详情</h2>
+      <button id="closeDetail" class="close-btn" aria-label="关闭详情" autofocus><svg class="icon"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="drawer-body">
+      <div id="detailContent"></div>
+      <button class="flex items-center justify-center" id="showInList"><svg class="icon"><use href="#i-rank"/></svg>在排行中查看</button>
+    </div>
+  </dialog>
+  <script>
+    'use strict';
+    const $ = selector => document.querySelector(selector);
+    const $$ = selector => Array.from(document.querySelectorAll(selector));
+    const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
+    const fmt = n => n.toLocaleString('zh-CN');
+    const pad = n => String(n).padStart(2, '0');
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const scrollMode = () => reduceMotion.matches ? 'instant' : 'smooth';
+    const start = new Date();
+
+    // 演示时间随打开日期滚动。第一个参数表示距今几天，第二个用于区分同一天的事件。
+    function eventTime(days, minutes) {
+      const date = new Date(start);
+      date.setDate(date.getDate() - days);
+      const dayStart = new Date(date).setHours(0, 0, 0, 0);
+      const elapsed = date.getTime() - dayStart;
+      return new Date(date.getTime() - minutes * Math.min(60000, elapsed / 540)).toISOString();
+    }
+
+    // 替换为真实数据源
+    // lng、lat 使用十进制度。continent 用于统计大洲，tags 用于展示，aliases 补充常用搜索词。
+    // 替换为真实数据源的示例回退。实时数据成功后会覆盖此数组，绝不会与演示数据混合。
+    const demoHotspots = [
+      {
+        id: 1, title: '新一代多模态大模型发布，实时推理能力提升', region: '旧金山', country: '美国',
+        lng: -122.4194, lat: 37.7749, heat: 9860, trend: '暴涨', category: 'AI科技',
+        summary: '新模型能同步处理语音、画面和文字。演示中，用户拍下设备故障后，模型一边查看视频，一边用语音引导排查。开发者关注的下一步是长时间对话的稳定性与调用成本。',
+        time: eventTime(0, 12), url: 'https://openai.com/research/', source: 'OpenAI Research',
+        continent: '北美洲', tags: ['多模态', '大语言模型', '实时推理'],
+        aliases: ['三藩市', '加州', '美国西部', 'San Francisco', 'USA', 'United States']
+      },
+      {
+        id: 2, title: '国产 AI 芯片集群完成大规模训练验证', region: '北京', country: '中国',
+        lng: 116.4074, lat: 39.9042, heat: 9520, trend: '暴涨', category: 'AI科技',
+        summary: '研究团队公布了国产加速卡集群上的训练测试。通过调整任务切分和节点间通信，集群在长文本训练中减少了等待时间。下一阶段将向高校开放小规模验证环境。',
+        time: eventTime(0, 86), url: 'https://www.cas.cn/', source: '中国科学院',
+        continent: '亚洲', tags: ['AI 芯片', '算力', '分布式训练'], aliases: ['东亚', '北京市', 'Beijing', 'China']
+      },
+      {
+        id: 3, title: '科技股领涨，资金加速流向 AI 基础设施', region: '纽约', country: '美国',
+        lng: -74.006, lat: 40.7128, heat: 9180, trend: '升温', category: '商业经济',
+        summary: '数据中心和高速网络设备企业受到市场关注。近期交易显示，投资者开始把视线从模型开发扩展到算力供应链，尤其关注新建园区的供电和交付周期。',
+        time: eventTime(0, 45), url: 'https://www.nasdaq.com/', source: 'Nasdaq',
+        continent: '北美洲', tags: ['科技股', '数据中心', '资本市场'],
+        aliases: ['纽约市', '美国东部', '美股', 'New York', 'NYC', 'USA', 'United States']
+      },
+      {
+        id: 4, title: '开源智能体框架上线，支持多任务协作', region: '伦敦', country: '英国',
+        lng: -0.1276, lat: 51.5072, heat: 8840, trend: '暴涨', category: '科技开源',
+        summary: '新框架把资料检索、代码执行和人工复核拆成独立步骤。开发者可以保存每一步的输入与输出，单独重试失败环节，便于团队复现复杂任务。',
+        time: eventTime(0, 6), url: 'https://github.com/topics/ai-agents', source: 'GitHub Topics',
+        continent: '欧洲', tags: ['开源框架', '智能体', '工作流'], aliases: ['英格兰', 'London', 'UK', 'United Kingdom']
+      },
+      {
+        id: 5, title: '人形机器人进入汽车柔性生产线试点', region: '东京', country: '日本',
+        lng: 139.6917, lat: 35.6895, heat: 8650, trend: '升温', category: 'AI科技',
+        summary: '试点工厂引入能识别多种零件的人形机器人，承担拣选和搬运等重复工作。工程师会记录换线时间、异常停机次数和工人反馈，判断后续适用的工位。',
+        time: eventTime(0, 114), url: 'https://global.toyota/en/', source: 'Toyota',
+        continent: '亚洲', tags: ['人形机器人', '具身智能', '制造业'], aliases: ['东亚', 'Tokyo', 'Japan']
+      },
+      {
+        id: 6, title: '中东加码绿色算力，低碳数据中心启动建设', region: '迪拜', country: '阿联酋',
+        lng: 55.2708, lat: 25.2048, heat: 8410, trend: '升温', category: '商业经济',
+        summary: '新建数据中心计划把光伏发电、储能和液冷系统结合起来。项目将优先调度可延迟的训练任务，在太阳能供应充足时增加计算负载。',
+        time: eventTime(0, 156), url: 'https://www.dewa.gov.ae/', source: 'DEWA',
+        continent: '亚洲', tags: ['绿色算力', '新能源', '基础设施'], aliases: ['阿拉伯联合酋长国', 'Dubai', 'UAE']
+      },
+      {
+        id: 7, title: '数字支付网络扩容，小微商户接入更便捷', region: '圣保罗', country: '巴西',
+        lng: -46.6333, lat: -23.5505, heat: 8190, trend: '暴涨', category: '商业经济',
+        summary: '商户可通过统一二维码完成收款与对账。试点将覆盖街区零售和公共集市，并提供离线记录功能，帮助网络信号不稳定的商家核对流水。',
+        time: eventTime(0, 36), url: 'https://www.bcb.gov.br/en', source: 'Banco Central do Brasil',
+        continent: '南美洲', tags: ['金融科技', '数字支付', '小微企业'], aliases: ['拉美', 'Sao Paulo', 'São Paulo', 'Brazil']
+      },
+      {
+        id: 8, title: '公共交通推出无障碍出行实时导航', region: '悉尼', country: '澳大利亚',
+        lng: 151.2093, lat: -33.8688, heat: 7860, trend: '升温', category: '社会民生',
+        summary: '乘客规划路线时可以看到电梯状态、无台阶入口和换乘距离。当站内设备临时维修时，系统会重新计算可通行的路线，并及时向乘客推送提醒。',
+        time: eventTime(0, 265), url: 'https://transportnsw.info/', source: 'Transport for NSW',
+        continent: '大洋洲', tags: ['公共交通', '无障碍', '智慧城市'], aliases: ['澳洲', 'Sydney', 'Australia']
+      },
+      {
+        id: 9, title: '轻量级语言模型支持多种印度本地语言', region: '班加罗尔', country: '印度',
+        lng: 77.5946, lat: 12.9716, heat: 7620, trend: '升温', category: 'AI科技',
+        summary: '团队针对低内存设备优化了多语种离线推理，在本地语言之间提供语音转写和文本翻译。社区评测将重点覆盖方言、口音和混合语言表达。',
+        time: eventTime(1, 93), url: 'https://ai4bharat.iitm.ac.in/', source: 'AI4Bharat',
+        continent: '亚洲', tags: ['端侧 AI', '语言模型', '机器翻译'], aliases: ['南亚', 'Bengaluru', 'Bangalore', 'India']
+      },
+      {
+        id: 10, title: '欧洲开源社区发布新一代云原生工具链', region: '柏林', country: '德国',
+        lng: 13.405, lat: 52.52, heat: 7180, trend: '平稳', category: '科技开源',
+        summary: '新版工具链把应用编排、资源统计和部署记录放进同一个界面。维护者公布了迁移指南，小型团队可以从一个服务开始逐步试用。',
+        time: eventTime(1, 53), url: 'https://www.cncf.io/', source: 'CNCF',
+        continent: '欧洲', tags: ['云原生', 'Kubernetes', '开发工具'], aliases: ['Berlin', 'Germany']
+      },
+      {
+        id: 11, title: '港口智能调度平台缩短货轮靠泊等待时间', region: '新加坡', country: '新加坡',
+        lng: 103.8198, lat: 1.3521, heat: 6750, trend: '升温', category: '商业经济',
+        summary: '港口把潮汐、船舶定位和堆场周转数据汇总到同一平台，提前安排泊位与装卸资源。货运企业可根据更新后的到港时间灵活调配车辆。',
+        time: eventTime(1, 18), url: 'https://www.mpa.gov.sg/', source: 'MPA Singapore',
+        continent: '亚洲', tags: ['国际贸易', '物流', '智能调度'], aliases: ['东南亚', 'Singapore']
+      },
+      {
+        id: 12, title: '移动诊所联合社区开展远程医疗服务', region: '内罗毕', country: '肯尼亚',
+        lng: 36.8219, lat: -1.2921, heat: 6490, trend: '升温', category: '社会民生',
+        summary: '移动诊所按社区公布巡诊安排，居民可以预约基础检查，并在医护人员协助下联系远程专科医生。项目优先覆盖距离综合医院较远的居民区。',
+        time: eventTime(1, 149), url: 'https://www.health.go.ke/', source: 'Kenya Ministry of Health',
+        continent: '非洲', tags: ['远程医疗', '社区服务', '公共卫生'], aliases: ['东非', 'Nairobi', 'Kenya']
+      },
+      {
+        id: 13, title: '地铁换乘枢纽试行分时客流引导', region: '墨西哥城', country: '墨西哥',
+        lng: -99.1332, lat: 19.4326, heat: 6150, trend: '平稳', category: '社会民生',
+        summary: '部分换乘站新增客流显示屏，乘客可按现场提示选择人流较少的通道。运营团队将对比早晚高峰的候车时长和站台拥挤程度。',
+        time: eventTime(1, 192), url: 'https://www.worldbank.org/ext/en/topic/transport', source: 'World Bank · Transport',
+        continent: '北美洲', tags: ['轨道交通', '城市治理'], aliases: ['拉美', 'Mexico City']
+      },
+      {
+        id: 14, title: '北美开源地理引擎加入森林变化监测工具', region: '温哥华', country: '加拿大',
+        lng: -123.1207, lat: 49.2827, heat: 5830, trend: '平稳', category: '科技开源',
+        summary: '新插件可以比较不同时期的卫星影像，标出植被覆盖变化明显的区域。开发团队同步开放示例工程，便于学校和环保机构复现分析过程。',
+        time: eventTime(1, 69), url: 'https://qgis.org/', source: 'QGIS',
+        continent: '北美洲', tags: ['遥感', 'GIS', '环境监测'], aliases: ['Vancouver', 'Canada']
+      },
+      {
+        id: 15, title: '人工智能辅助古文字档案数字化修复', region: '开罗', country: '埃及',
+        lng: 31.2357, lat: 30.0444, heat: 5620, trend: '升温', category: 'AI科技',
+        summary: '文保团队先用多光谱成像采集档案，再让视觉模型标出可能的褪色笔画。研究者会逐一复核候选结果，所有推测内容都与原始扫描件分开保存。',
+        time: eventTime(2, 132), url: 'https://www.unesco.org/en', source: 'UNESCO',
+        continent: '非洲', tags: ['计算机视觉', '文化遗产', '数字档案'], aliases: ['北非', '中东', 'Cairo', 'Egypt']
+      },
+      {
+        id: 16, title: '南美城市开放空气质量传感器数据集', region: '利马', country: '秘鲁',
+        lng: -77.0428, lat: -12.0464, heat: 5350, trend: '平稳', category: '科技开源',
+        summary: '公开数据按小时给出各监测站的读数和设备状态。社区志愿者提供了数据清洗脚本与地图模板，便于居民观察不同街区的空气变化。',
+        time: eventTime(2, 102), url: 'https://openaq.org/', source: 'OpenAQ',
+        continent: '南美洲', tags: ['开放数据', '环保', '传感器'], aliases: ['拉美', 'Lima', 'Peru']
+      },
+      {
+        id: 17, title: '跨境电商平台扩大本地仓储网络', region: '伊斯坦布尔', country: '土耳其',
+        lng: 28.9784, lat: 41.0082, heat: 5080, trend: '降温', category: '商业经济',
+        summary: '新增仓储节点将服务周边中小商家，并支持本地退换货。市场关注点从开仓数量转向配送时效，以及淡季仓库的实际利用率。',
+        time: eventTime(2, 170), url: 'https://www.trade.gov.tr/', source: 'Türkiye Ministry of Trade',
+        continent: '欧洲', tags: ['跨境电商', '供应链'], aliases: ['Istanbul', 'Turkey', 'Türkiye']
+      },
+      {
+        id: 18, title: '雨水回收计划向住宅社区扩大开放', region: '开普敦', country: '南非',
+        lng: 18.4241, lat: -33.9249, heat: 4860, trend: '平稳', category: '社会民生',
+        summary: '社区试点向住宅楼提供雨水收集装置，用于绿化灌溉和公共区域清洁。居民能从月度报告中对比日常用水量和回收水量。',
+        time: eventTime(2, 220), url: 'https://www.capetown.gov.za/', source: 'City of Cape Town',
+        continent: '非洲', tags: ['水资源', '社区', '可持续发展'], aliases: ['Cape Town', 'South Africa']
+      },
+      {
+        id: 19, title: '西非创业团队推出离线语音记账助手', region: '拉各斯', country: '尼日利亚',
+        lng: 3.3792, lat: 6.5244, heat: 4650, trend: '升温', category: 'AI科技',
+        summary: '记账助手可以将商家的口述交易转成结构化条目，支持多种地区口音。应用在手机本地完成转写，网络恢复后再同步经商家确认的账单。',
+        time: eventTime(3, 64), url: 'https://www.masakhane.io/', source: 'Masakhane',
+        continent: '非洲', tags: ['语音识别', '端侧 AI', '小微商户'], aliases: ['Lagos', 'Nigeria']
+      },
+      {
+        id: 20, title: '开源数据库社区公布列式存储新特性', region: '莫斯科', country: '俄罗斯',
+        lng: 37.6173, lat: 55.7558, heat: 4390, trend: '平稳', category: '科技开源',
+        summary: '维护者介绍了新的数据压缩方式和查询优化器。此次发布附带可重复运行的性能测试，开发者可以对比不同数据规模下的内存占用与查询时间。',
+        time: eventTime(3, 24), url: 'https://clickhouse.com/', source: 'ClickHouse',
+        continent: '欧洲', tags: ['开源数据库', '数据分析', '列式存储'], aliases: ['东欧', 'Moscow', 'Russia']
+      },
+      {
+        id: 21, title: '社区共享单车新增通勤接驳站点', region: '布宜诺斯艾利斯', country: '阿根廷',
+        lng: -58.3816, lat: -34.6037, heat: 4080, trend: '降温', category: '社会民生',
+        summary: '新增租还车站点靠近轨道交通、校园和办公区。运营团队会按高峰时段的借还车记录调整车辆分布，减少通勤者到站后无车可借的情况。',
+        time: eventTime(4, 58), url: 'https://github.com/MobilityData/gbfs', source: 'MobilityData · GBFS',
+        continent: '南美洲', tags: ['共享单车', '绿色出行'], aliases: ['拉美', 'Buenos Aires', 'Argentina']
+      },
+      {
+        id: 22, title: '清洁能源出口项目签署长期合作协议', region: '珀斯', country: '澳大利亚',
+        lng: 115.8605, lat: -31.9505, heat: 3820, trend: '平稳', category: '商业经济',
+        summary: '合作方计划分阶段评估可再生能源项目的生产和运输成本。首批试点将验证港口储运能力，并向本地供应商开放设备采购需求。',
+        time: eventTime(4, 39), url: 'https://arena.gov.au/', source: 'ARENA',
+        continent: '大洋洲', tags: ['清洁能源', '国际贸易'], aliases: ['澳洲', 'Perth', 'Australia']
+      },
+      {
+        id: 23, title: '开放海洋观测平台上线海浪预报组件', region: '奥克兰', country: '新西兰',
+        lng: 174.7633, lat: -36.8485, heat: 3460, trend: '降温', category: '科技开源',
+        summary: '社区发布海浪观测和可视化组件，展示浮标记录与模型预测的差异。沿海研究机构可以接入自己的设备，并将观测数据导出供教学使用。',
+        time: eventTime(5, 74), url: 'https://www.metservice.com/marine', source: 'MetService New Zealand',
+        continent: '大洋洲', tags: ['海洋观测', '开源组件', '数据可视化'], aliases: ['南太平洋', 'Auckland', 'New Zealand']
+      },
+      {
+        id: 24, title: '寒冷地区住宅节能改造计划启动登记', region: '乌兰巴托', country: '蒙古国',
+        lng: 106.9057, lat: 47.8864, heat: 3120, trend: '平稳', category: '社会民生',
+        summary: '市民可通过社区服务点登记门窗密封和保温改造需求。技术人员将按房屋状况给出分项建议，并在供暖季结束后汇总节能效果。',
+        time: eventTime(6, 123), url: 'https://www.undp.org/mongolia', source: 'UNDP Mongolia',
+        continent: '亚洲', tags: ['住宅改造', '节能', '社区服务'], aliases: ['东亚', 'Ulaanbaatar', 'Mongolia']
+      },
+      // 战争冲突示例按城市标记人道议题，时间和热度均为模拟值。
+      {
+        id: 25, title: '俄乌冲突下，基辅居民如何度过供暖季', region: '基辅', country: '乌克兰',
+        lng: 30.5234, lat: 50.4501, heat: 9740, trend: '升温', category: '战争冲突',
+        summary: '当供电和集中供暖中断时，独居老人和行动不便的居民最难前往临时取暖点。社区如何联系这些家庭、医院能否维持供电，是评估冬季援助需求的两个重点。',
+        time: eventTime(0, 18), url: 'https://www.icrc.org/en/where-we-work/ukraine', source: '红十字国际委员会 · 乌克兰',
+        continent: '欧洲', tags: ['俄乌冲突', '平民保护', '冬季供暖'],
+        aliases: ['俄乌战争', '乌克兰战争', '俄罗斯', '东欧', 'Kyiv', 'Kiev', 'Ukraine', 'Russia']
+      },
+      {
+        id: 26, title: '巴以冲突下的加沙，饮用水与医疗援助受关注', region: '加沙', country: '巴勒斯坦',
+        lng: 34.4668, lat: 31.5018, heat: 9460, trend: '暴涨', category: '战争冲突',
+        summary: '在加沙地带，燃料供应关系到水泵、净水设备和医院发电机能否运转。援助物资抵达后，家庭是否有容器取水、诊所能否持续接诊，同样影响救援效果。',
+        time: eventTime(0, 32), url: 'https://www.icrc.org/en/where-we-work/israel-and-occupied-territories', source: '红十字国际委员会 · 以色列和被占领土',
+        continent: '亚洲', tags: ['巴以冲突', '人道援助', '饮水安全'],
+        aliases: ['以色列', '巴以战争', '加沙战争', '中东', 'Gaza', 'Palestine', 'Israel']
+      },
+      {
+        id: 27, title: '苏丹冲突中，达尔富尔流离失所家庭面临粮食短缺', region: '法希尔', country: '苏丹',
+        lng: 25.3496, lat: 13.6279, heat: 8270, trend: '升温', category: '战争冲突',
+        summary: '离开家园的家庭可能同时失去粮食储备和收入来源。市场上是否还有平价主粮、安置点能否提供儿童营养支持，直接影响当地家庭每天的餐食。',
+        time: eventTime(0, 71), url: 'https://www.icrc.org/en/where-we-work/sudan', source: '红十字国际委员会 · 苏丹',
+        continent: '非洲', tags: ['苏丹内战', '粮食安全', '人道危机'],
+        aliases: ['苏丹战争', '北达尔富尔', 'El Fasher', 'Sudan', 'Darfur']
+      },
+      {
+        id: 28, title: '也门冲突长期影响港口城市的食品供应', region: '亚丁', country: '也门',
+        lng: 45.0187, lat: 12.7855, heat: 7410, trend: '平稳', category: '战争冲突',
+        summary: '港口到货、内陆运输和家庭购买力共同决定居民能否买到面粉与食用油。观察亚丁市场的零售价格，有助于理解运输成本怎样传到居民餐桌上。',
+        time: eventTime(1, 46), url: 'https://www.icrc.org/en/where-we-work/yemen', source: '红十字国际委员会 · 也门',
+        continent: '亚洲', tags: ['也门内战', '红海航运', '粮食供应'],
+        aliases: ['也门战争', '中东', '亚丁湾', 'Aden', 'Yemen']
+      },
+      {
+        id: 29, title: '缅北冲突中的失散家庭如何重新取得联系', region: '腊戍', country: '缅甸',
+        lng: 97.7498, lat: 22.9359, heat: 6190, trend: '降温', category: '战争冲突',
+        summary: '在多次迁移和通信中断后，一家人可能分散在不同安置点。寻亲服务需要先核实亲属关系，并在征得本人同意后转交消息，保护当事人的隐私。',
+        time: eventTime(2, 95), url: 'https://www.icrc.org/en/where-we-work/myanmar', source: '红十字国际委员会 · 缅甸',
+        continent: '亚洲', tags: ['缅甸内战', '家庭团聚', '人道援助'],
+        aliases: ['缅甸冲突', '缅甸战争', '掸邦', '东南亚', 'Lashio', 'Myanmar']
+      },
+      {
+        id: 30, title: '刚果（金）东部冲突，戈马医院供水牵动社区', region: '戈马', country: '刚果（金）',
+        lng: 29.2285, lat: -1.6585, heat: 6930, trend: '升温', category: '战争冲突',
+        summary: '医院与附近街区共用城市供水网络。管道受损时，送水车可以暂时缓解压力，但手术室、病房和临时安置点仍需要稳定的清洁水源。',
+        time: eventTime(1, 120), url: 'https://www.icrc.org/en/article/drc-icrc-helping-restore-essential-services-goma', source: '红十字国际委员会 · 戈马',
+        continent: '非洲', tags: ['北基伍省', '人道危机', '医疗保障'],
+        aliases: ['刚果民主共和国', '刚果金', '中非地区', 'Goma', 'DRC', 'Congo']
+      },
+      // 国际事务
+      {
+        id: 31, title: '伊朗核问题，国际核查与外交对话受关注', region: '德黑兰', country: '伊朗',
+        lng: 51.389, lat: 35.6892, heat: 8930, trend: '升温', category: '国际事务',
+        summary: '有关伊朗核问题的讨论中，国际原子能机构的核查报告与各方的外交表态各有侧重。读者可以对照报告的覆盖时段和公开声明的日期，了解谈判所依据的信息。',
+        time: eventTime(0, 51), url: 'https://www.iaea.org/sites/default/files/documents/gov2025-50.pdf', source: '国际原子能机构 · 伊朗核查报告（PDF）',
+        continent: '亚洲', tags: ['中东', '伊核问题', '外交谈判'],
+        aliases: ['伊核协议', '国际关系', 'Tehran', 'Iran']
+      },
+      {
+        id: 32, title: '哥伦比亚与邻国协调跨境家庭的入学衔接', region: '波哥大', country: '哥伦比亚',
+        lng: -74.0721, lat: 4.711, heat: 6840, trend: '平稳', category: '国际事务',
+        summary: '跨境迁移的儿童有时无法提供完整的学籍记录。学校能否先安排入学、再补交证明，以及不同国家如何互认成绩，都会影响孩子重返课堂的时间。',
+        time: eventTime(1, 232), url: 'https://www.unicef.org/colombia/migracion', source: '联合国儿童基金会 · 哥伦比亚',
+        continent: '南美洲', tags: ['难民', '移民', '教育公平'],
+        aliases: ['拉美', '拉丁美洲', 'Bogotá', 'Bogota', 'Colombia']
+      },
+      {
+        id: 33, title: '太平洋岛国呼吁气候资金优先支持沿海社区', region: '维拉港', country: '瓦努阿图',
+        lng: 168.315, lat: -17.7333, heat: 7790, trend: '升温', category: '国际事务',
+        summary: '面对海平面上升，岛屿社区需要在保护海岸、修缮蓄水设施和迁移公共建筑之间安排预算。小型社区能否申请到资金，以及谁来承担长期维护费用，是气候谈判中的具体问题。',
+        time: eventTime(0, 193), url: 'https://www.undp.org/pacific/projects/vanuatu-coastal-adaptation-project-phase-ii', source: '联合国开发计划署 · 瓦努阿图',
+        continent: '大洋洲', tags: ['气候变化', '海平面上升', '国际合作'],
+        aliases: ['南太平洋', '气候峰会', 'Port Vila', 'Vanuatu']
+      },
+      {
+        id: 34, title: '北极国家关注海上搜救与跨境协作', region: '雷克雅未克', country: '冰岛',
+        lng: -21.9426, lat: 64.1466, heat: 5730, trend: '平稳', category: '国际事务',
+        summary: '高纬海域相邻港口间距离较远。渔船或客轮遇险时，不同国家能否及时交换气象信息、协调船只并接收获救人员，关系到搜救能否顺利进行。',
+        time: eventTime(3, 141), url: 'https://arctic-council.org/about/states/iceland/', source: '北极理事会 · 冰岛',
+        continent: '欧洲', tags: ['北极航道', '海上搜救', '区域合作'],
+        aliases: ['北欧', '北冰洋', 'Reykjavik', 'Iceland']
+      },
+      {
+        id: 35, title: '西非多国讨论如何缓解旱季粮食供应压力', region: '达喀尔', country: '塞内加尔',
+        lng: -17.4677, lat: 14.7167, heat: 6350, trend: '降温', category: '国际事务',
+        summary: '在上一季收成耗尽、下一季粮食尚未成熟的几个月里，家庭对市场价格更加敏感。跨境粮食运输、学校供餐和农户储粮支持可以一起缓解这段时期的压力。',
+        time: eventTime(2, 63), url: 'https://www.wfp.org/countries/senegal', source: '联合国世界粮食计划署 · 塞内加尔',
+        continent: '非洲', tags: ['粮食安全', '国际援助', '萨赫勒地区'],
+        aliases: ['干旱', 'Dakar', 'Senegal']
+      },
+      // 灾害救援示例只展示公共议题，不发布实时灾情或预警。
+      {
+        id: 36, title: '尼泊尔地震灾后重建，学校如何安全复课', region: '加德满都', country: '尼泊尔',
+        lng: 85.324, lat: 27.7172, heat: 8730, trend: '升温', category: '灾害救援',
+        summary: '校舍需要修缮时，临时教室能让学生继续上课。从教室搬回校园之前，家长还关心校舍检查、饮水设施和上下学道路的恢复情况。',
+        time: eventTime(0, 102), url: 'https://www.unicef.org/nepal/', source: '联合国儿童基金会 · 尼泊尔',
+        continent: '亚洲', tags: ['地震', '灾后重建', '校园安全'],
+        aliases: ['抗震救灾', '南亚', 'Kathmandu', 'Nepal']
+      },
+      {
+        id: 37, title: '巴基斯坦洪灾后，信德省社区修复饮水设施', region: '苏库尔', country: '巴基斯坦',
+        lng: 68.8574, lat: 27.7244, heat: 7540, trend: '平稳', category: '灾害救援',
+        summary: '洪水退去后，水井和管网可能还需要清理与检测。恢复供水的进度会直接影响家庭取水距离，也决定了学校能否提供足够的饮用水和洗手设施。',
+        time: eventTime(1, 185), url: 'https://www.unicef.org/pakistan/', source: '联合国儿童基金会 · 巴基斯坦',
+        continent: '亚洲', tags: ['洪水', '饮水安全', '灾后恢复'],
+        aliases: ['水灾', '南亚', 'Sukkur', 'Pakistan']
+      },
+      {
+        id: 38, title: '智利中部山火后，沿海社区重建家园', region: '瓦尔帕莱索', country: '智利',
+        lng: -71.6127, lat: -33.0472, heat: 8080, trend: '暴涨', category: '灾害救援',
+        summary: '山火过后，许多家庭在原居地附近寻找临时住处，以便继续上班和送孩子上学。重建计划需要同时考虑住房、公共交通和社区服务的恢复顺序。',
+        time: eventTime(0, 131), url: 'https://www.ifrc.org/article/extreme-fire-weather-chile-driven-climate-change-and-el-nino', source: '红十字会与红新月会国际联合会 · 智利山火',
+        continent: '南美洲', tags: ['森林火灾', '临时安置', '灾后重建'],
+        aliases: ['野火', '森林大火', '拉美', 'Valparaíso', 'Valparaiso', 'Chile']
+      },
+      {
+        id: 39, title: '加勒比海飓风季，牙买加学校准备临时避难场所', region: '金斯敦', country: '牙买加',
+        lng: -76.7936, lat: 17.9714, heat: 7170, trend: '升温', category: '灾害救援',
+        summary: '部分学校在飓风季兼作社区避难场所。储备饮水、设置无障碍通道和安排备用教室，既关系到居民临时安置，也影响风暴过后孩子们何时复课。',
+        time: eventTime(1, 20), url: 'https://www.unicef.org/jamaica/', source: '联合国儿童基金会 · 牙买加',
+        continent: '北美洲', tags: ['飓风', '防灾减灾', '应急避难'],
+        aliases: ['热带风暴', '加勒比地区', 'Kingston', 'Jamaica']
+      },
+      {
+        id: 40, title: '莫桑比克沿海社区加强热带气旋防灾准备', region: '贝拉', country: '莫桑比克',
+        lng: 34.8389, lat: -19.8436, heat: 5680, trend: '降温', category: '灾害救援',
+        summary: '在容易积水的沿海街区，社区需要提前确认避难场所能否接纳行动不便的居民。学校屋顶加固和排水沟维护也会影响风暴过后的复课时间。',
+        time: eventTime(3, 125), url: 'https://www.unicef.org/mozambique/en', source: '联合国儿童基金会 · 莫桑比克',
+        continent: '非洲', tags: ['热带气旋', '应急准备', '沿海防灾'],
+        aliases: ['风暴', '东南非洲', 'Beira', 'Mozambique']
+      }
+    ];
+    let hotspots = demoHotspots;
+    let liveMode = false;
+    let liveSources = [];
+    let liveBatches = [];
+    let liveLastUpdated = null;
+    // 仓库发布到 *.github.io 时可自动识别地址。自定义域名或本地预览可在这里填写仓库链接。
+    const GITHUB_REPO = '';
+    const ghUser = location.hostname.match(/^([a-z0-9-]+)\.github\.io$/i)?.[1];
+    if (GITHUB_REPO || ghUser) {
+      const repo = location.pathname.split('/').filter(Boolean)[0];
+      const ghRepo = repo && repo !== 'index.html' ? repo : location.hostname;
+      $('.github').href = GITHUB_REPO || `https://github.com/${ghUser}/${ghRepo}`;
+    }
+    const icon = name => `<svg class="icon" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+    const escapeHTML = text => String(text).replace(/[&<>"']/g, ch =>
+      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
+    const localDate = date => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+    const localTime = date => `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    const absoluteTime = time => `${localDate(new Date(time))} ${localTime(new Date(time))}`;
+    function relativeTime(time) {
+      const minutes = Math.floor((Date.now() - Date.parse(time)) / 60000);
+      if (minutes < 1) return '刚刚';
+      if (minutes < 60) return `${minutes} 分钟前`;
+      if (minutes < 1440) return `${Math.floor(minutes / 60)} 小时前`;
+      return `${Math.floor(minutes / 1440)} 天前`;
+    }
+
+    // GDELT GAL 每 15 分钟左右发布一批压缩 JSONL。地图只用标题/摘要里明确出现的地名，
+    // 不会把媒体所在地误当成事件发生地。国家级匹配使用近似中心点，并在详情中说明。
+    const place = (names, region, country, lng, lat, continent, precision = '国家中心估算') => ({
+      names: names.split('|'), region, country, lng, lat, continent, precision
+    });
+    const placeCatalog = [
+      place('Kyiv|Kiev|基辅', '基辅', '乌克兰', 30.5234, 50.4501, '欧洲', '城市参考点'),
+      place('Kharkiv|哈尔科夫', '哈尔科夫', '乌克兰', 36.2304, 49.9935, '欧洲', '城市参考点'),
+      place('Odesa|Odessa|敖德萨', '敖德萨', '乌克兰', 30.7233, 46.4825, '欧洲', '城市参考点'),
+      place('Moscow|莫斯科', '莫斯科', '俄罗斯', 37.6173, 55.7558, '欧洲', '城市参考点'),
+      place('St. Petersburg|Saint Petersburg|圣彼得堡', '圣彼得堡', '俄罗斯', 30.3351, 59.9343, '欧洲', '城市参考点'),
+      place('Gaza|Gaza Strip|加沙', '加沙', '巴勒斯坦', 34.4668, 31.5018, '亚洲', '城市参考点'),
+      place('Rafah|拉法', '拉法', '巴勒斯坦', 34.2436, 31.2969, '亚洲', '城市参考点'),
+      place('Jerusalem|耶路撒冷', '耶路撒冷', '以色列/巴勒斯坦', 35.2137, 31.7683, '亚洲', '城市参考点'),
+      place('Tel Aviv|特拉维夫', '特拉维夫', '以色列', 34.7818, 32.0853, '亚洲', '城市参考点'),
+      place('Beirut|贝鲁特', '贝鲁特', '黎巴嫩', 35.5018, 33.8938, '亚洲', '城市参考点'),
+      place('Tehran|德黑兰', '德黑兰', '伊朗', 51.389, 35.6892, '亚洲', '城市参考点'),
+      place('Baghdad|巴格达', '巴格达', '伊拉克', 44.3661, 33.3152, '亚洲', '城市参考点'),
+      place('Damascus|大马士革', '大马士革', '叙利亚', 36.2765, 33.5138, '亚洲', '城市参考点'),
+      place('Sanaa|Sana’a|萨那', '萨那', '也门', 44.2075, 15.3694, '亚洲', '城市参考点'),
+      place('Aden|亚丁', '亚丁', '也门', 45.0187, 12.7855, '亚洲', '城市参考点'),
+      place('Khartoum|喀土穆', '喀土穆', '苏丹', 32.5599, 15.5007, '非洲', '城市参考点'),
+      place('Darfur|达尔富尔', '达尔富尔', '苏丹', 24, 13, '非洲', '区域参考点'),
+      place('El Fasher|Al Fashir|法希尔', '法希尔', '苏丹', 25.3496, 13.6279, '非洲', '城市参考点'),
+      place('Goma|戈马', '戈马', '刚果（金）', 29.2285, -1.6585, '非洲', '城市参考点'),
+      place('Kinshasa|金沙萨', '金沙萨', '刚果（金）', 15.2663, -4.4419, '非洲', '城市参考点'),
+      place('Kabul|喀布尔', '喀布尔', '阿富汗', 69.2075, 34.5553, '亚洲', '城市参考点'),
+      place('Islamabad|伊斯兰堡', '伊斯兰堡', '巴基斯坦', 73.0479, 33.6844, '亚洲', '城市参考点'),
+      place('New Delhi|Delhi|新德里|德里', '新德里', '印度', 77.209, 28.6139, '亚洲', '城市参考点'),
+      place('Mumbai|孟买', '孟买', '印度', 72.8777, 19.076, '亚洲', '城市参考点'),
+      place('Dhaka|达卡', '达卡', '孟加拉国', 90.4125, 23.8103, '亚洲', '城市参考点'),
+      place('Yangon|Rangoon|仰光', '仰光', '缅甸', 96.1561, 16.8661, '亚洲', '城市参考点'),
+      place('Beijing|北京', '北京', '中国', 116.4074, 39.9042, '亚洲', '城市参考点'),
+      place('Shanghai|上海', '上海', '中国', 121.4737, 31.2304, '亚洲', '城市参考点'),
+      place('Hong Kong|香港', '香港', '中国', 114.1694, 22.3193, '亚洲', '城市参考点'),
+      place('Taipei|台北', '台北', '台湾', 121.5654, 25.033, '亚洲', '城市参考点'),
+      place('Tokyo|东京', '东京', '日本', 139.6917, 35.6895, '亚洲', '城市参考点'),
+      place('Seoul|首尔', '首尔', '韩国', 126.978, 37.5665, '亚洲', '城市参考点'),
+      place('Pyongyang|平壤', '平壤', '朝鲜', 125.7625, 39.0392, '亚洲', '城市参考点'),
+      place('Manila|马尼拉', '马尼拉', '菲律宾', 120.9842, 14.5995, '亚洲', '城市参考点'),
+      place('Jakarta|雅加达', '雅加达', '印度尼西亚', 106.8456, -6.2088, '亚洲', '城市参考点'),
+      place('Bangkok|曼谷', '曼谷', '泰国', 100.5018, 13.7563, '亚洲', '城市参考点'),
+      place('Washington, D.C.|Washington DC|Washington|华盛顿', '华盛顿', '美国', -77.0369, 38.9072, '北美洲', '城市参考点'),
+      place('New York City|New York|纽约', '纽约', '美国', -74.006, 40.7128, '北美洲', '城市参考点'),
+      place('Los Angeles|洛杉矶', '洛杉矶', '美国', -118.2437, 34.0522, '北美洲', '城市参考点'),
+      place('Chicago|芝加哥', '芝加哥', '美国', -87.6298, 41.8781, '北美洲', '城市参考点'),
+      place('Ottawa|渥太华', '渥太华', '加拿大', -75.6972, 45.4215, '北美洲', '城市参考点'),
+      place('Toronto|多伦多', '多伦多', '加拿大', -79.3832, 43.6532, '北美洲', '城市参考点'),
+      place('Mexico City|墨西哥城', '墨西哥城', '墨西哥', -99.1332, 19.4326, '北美洲', '城市参考点'),
+      place('Havana|哈瓦那', '哈瓦那', '古巴', -82.3666, 23.1136, '北美洲', '城市参考点'),
+      place('Caracas|加拉加斯', '加拉加斯', '委内瑞拉', -66.9036, 10.4806, '南美洲', '城市参考点'),
+      place('Bogota|Bogotá|波哥大', '波哥大', '哥伦比亚', -74.0721, 4.711, '南美洲', '城市参考点'),
+      place('Brasilia|Brasília|巴西利亚', '巴西利亚', '巴西', -47.8825, -15.7942, '南美洲', '城市参考点'),
+      place('Sao Paulo|São Paulo|圣保罗', '圣保罗', '巴西', -46.6333, -23.5505, '南美洲', '城市参考点'),
+      place('Buenos Aires|布宜诺斯艾利斯', '布宜诺斯艾利斯', '阿根廷', -58.3816, -34.6037, '南美洲', '城市参考点'),
+      place('Santiago|圣地亚哥', '圣地亚哥', '智利', -70.6693, -33.4489, '南美洲', '城市参考点'),
+      place('London|伦敦', '伦敦', '英国', -0.1276, 51.5072, '欧洲', '城市参考点'),
+      place('Paris|巴黎', '巴黎', '法国', 2.3522, 48.8566, '欧洲', '城市参考点'),
+      place('Berlin|柏林', '柏林', '德国', 13.405, 52.52, '欧洲', '城市参考点'),
+      place('Rome|罗马', '罗马', '意大利', 12.4964, 41.9028, '欧洲', '城市参考点'),
+      place('Brussels|布鲁塞尔', '布鲁塞尔', '比利时', 4.3517, 50.8503, '欧洲', '城市参考点'),
+      place('Warsaw|华沙', '华沙', '波兰', 21.0122, 52.2297, '欧洲', '城市参考点'),
+      place('Istanbul|伊斯坦布尔', '伊斯坦布尔', '土耳其', 28.9784, 41.0082, '欧洲', '城市参考点'),
+      place('Ankara|安卡拉', '安卡拉', '土耳其', 32.8597, 39.9334, '亚洲', '城市参考点'),
+      place('Athens|雅典', '雅典', '希腊', 23.7275, 37.9838, '欧洲', '城市参考点'),
+      place('Stockholm|斯德哥尔摩', '斯德哥尔摩', '瑞典', 18.0686, 59.3293, '欧洲', '城市参考点'),
+      place('Cairo|开罗', '开罗', '埃及', 31.2357, 30.0444, '非洲', '城市参考点'),
+      place('Tripoli|的黎波里', '的黎波里', '利比亚', 13.1913, 32.8872, '非洲', '城市参考点'),
+      place('Nairobi|内罗毕', '内罗毕', '肯尼亚', 36.8219, -1.2921, '非洲', '城市参考点'),
+      place('Mogadishu|摩加迪沙', '摩加迪沙', '索马里', 45.3182, 2.0469, '非洲', '城市参考点'),
+      place('Lagos|拉各斯', '拉各斯', '尼日利亚', 3.3792, 6.5244, '非洲', '城市参考点'),
+      place('Accra|阿克拉', '阿克拉', '加纳', -0.187, 5.6037, '非洲', '城市参考点'),
+      place('Johannesburg|约翰内斯堡', '约翰内斯堡', '南非', 28.0473, -26.2041, '非洲', '城市参考点'),
+      place('Sydney|悉尼', '悉尼', '澳大利亚', 151.2093, -33.8688, '大洋洲', '城市参考点'),
+      place('Melbourne|墨尔本', '墨尔本', '澳大利亚', 144.9631, -37.8136, '大洋洲', '城市参考点'),
+      place('Wellington|惠灵顿', '惠灵顿', '新西兰', 174.7762, -41.2866, '大洋洲', '城市参考点'),
+      place('North Korea|DPRK|朝鲜', '朝鲜', '朝鲜', 127.5, 40.25, '亚洲'),
+      place('South Korea|Republic of Korea|韩国', '韩国', '韩国', 127.8, 36.3, '亚洲'),
+      place('Ukraine|乌克兰', '乌克兰', '乌克兰', 31, 49, '欧洲'),
+      place('Russia|Russian Federation|俄罗斯', '俄罗斯', '俄罗斯', 100, 60, '欧洲'),
+      place('Israel|以色列', '以色列', '以色列', 34.8, 31.5, '亚洲'),
+      place('Palestine|West Bank|Gaza|巴勒斯坦|约旦河西岸', '巴勒斯坦', '巴勒斯坦', 35.2, 31.9, '亚洲'),
+      place('Iran|伊朗', '伊朗', '伊朗', 53, 32, '亚洲'),
+      place('Lebanon|黎巴嫩', '黎巴嫩', '黎巴嫩', 35.8, 33.9, '亚洲'),
+      place('Yemen|也门', '也门', '也门', 47, 15.5, '亚洲'),
+      place('Syria|叙利亚', '叙利亚', '叙利亚', 38.5, 35, '亚洲'),
+      place('Iraq|伊拉克', '伊拉克', '伊拉克', 43.7, 33, '亚洲'),
+      place('Sudan|苏丹', '苏丹', '苏丹', 30, 13, '非洲'),
+      place('South Sudan|南苏丹', '南苏丹', '南苏丹', 30, 7, '非洲'),
+      place('Myanmar|Burma|缅甸', '缅甸', '缅甸', 96, 21, '亚洲'),
+      place('Afghanistan|阿富汗', '阿富汗', '阿富汗', 66, 34, '亚洲'),
+      place('Pakistan|巴基斯坦', '巴基斯坦', '巴基斯坦', 69, 30, '亚洲'),
+      place('India|印度', '印度', '印度', 79, 22, '亚洲'),
+      place('China|Chinese|中国', '中国', '中国', 103, 35, '亚洲'),
+      place('Taiwan|台湾', '台湾', '台湾', 120.96, 23.7, '亚洲'),
+      place('Japan|日本', '日本', '日本', 138, 37, '亚洲'),
+      place('Philippines|菲律宾', '菲律宾', '菲律宾', 122, 12, '亚洲'),
+      place('Indonesia|印度尼西亚', '印度尼西亚', '印度尼西亚', 117, -2, '亚洲'),
+      place('Thailand|泰国', '泰国', '泰国', 101, 15, '亚洲'),
+      place('United States|United States of America|USA|U.S.A.|U.S.|US|美国', '美国', '美国', -98.5, 39.8, '北美洲'),
+      place('Canada|加拿大', '加拿大', '加拿大', -106, 56, '北美洲'),
+      place('Mexico|墨西哥', '墨西哥', '墨西哥', -102, 23, '北美洲'),
+      place('United Kingdom|Britain|Great Britain|England|英国', '英国', '英国', -2, 54, '欧洲'),
+      place('France|法国', '法国', '法国', 2, 46, '欧洲'),
+      place('Germany|德国', '德国', '德国', 10, 51, '欧洲'),
+      place('Poland|波兰', '波兰', '波兰', 19, 52, '欧洲'),
+      place('Turkey|Türkiye|土耳其', '土耳其', '土耳其', 35, 39, '亚洲'),
+      place('Egypt|埃及', '埃及', '埃及', 30, 27, '非洲'),
+      place('Ethiopia|埃塞俄比亚', '埃塞俄比亚', '埃塞俄比亚', 40, 9, '非洲'),
+      place('Somalia|索马里', '索马里', '索马里', 46, 6, '非洲'),
+      place('Nigeria|尼日利亚', '尼日利亚', '尼日利亚', 8, 10, '非洲'),
+      place('Democratic Republic of the Congo|DR Congo|DRC|Congo-Kinshasa|刚果（金）|刚果民主共和国', '刚果（金）', '刚果（金）', 23.5, -2.5, '非洲'),
+      place('South Africa|南非', '南非', '南非', 24, -29, '非洲'),
+      place('Brazil|巴西', '巴西', '巴西', -52, -10, '南美洲'),
+      place('Colombia|哥伦比亚', '哥伦比亚', '哥伦比亚', -72, 4, '南美洲'),
+      place('Venezuela|委内瑞拉', '委内瑞拉', '委内瑞拉', -66, 8, '南美洲'),
+      place('Argentina|阿根廷', '阿根廷', '阿根廷', -64, -34, '南美洲'),
+      place('Chile|智利', '智利', '智利', -71, -30, '南美洲'),
+      place('Australia|澳大利亚', '澳大利亚', '澳大利亚', 134, -25, '大洋洲'),
+      place('New Zealand|新西兰', '新西兰', '新西兰', 172, -41, '大洋洲'),
+      place('Caribbean Sea|Caribbean|加勒比海|加勒比地区', '加勒比海', '区域', -72, 17, '北美洲', '区域参考点'),
+      place('Red Sea|红海', '红海', '区域', 38, 20, '亚洲', '区域参考点'),
+      place('South China Sea|南海', '南海', '区域', 114, 12, '亚洲', '区域参考点'),
+      place('Taiwan Strait|台湾海峡', '台湾海峡', '区域', 119.5, 24.5, '亚洲', '区域参考点')
+    ];
+    const stripMarks = value => String(value || '').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
+    const escapeRegex = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    function findAlias(text) {
+      const normalized = stripMarks(text);
+      let best = null;
+      for (const entry of placeCatalog) {
+        for (const rawAlias of entry.names) {
+          const alias = stripMarks(rawAlias);
+          let index = -1;
+          if (/[\u3400-\u9fff]/.test(alias)) {
+            index = normalized.indexOf(alias);
+          } else if (alias.length >= 3) {
+            const match = new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRegex(alias)}(?=$|[^\\p{L}\\p{N}])`, 'iu').exec(normalized);
+            if (match) index = match.index + match[1].length;
+          }
+          if (index < 0) continue;
+          const score = (entry.precision === '城市参考点' ? 1000 : entry.precision === '区域参考点' ? 600 : 0) + alias.length;
+          if (!best || score > best.score || (score === best.score && index < best.index)) best = { entry, score, index };
+        }
+      }
+      return best?.entry || null;
+    }
+    function findStoryPlace(title, description, url) {
+      const inTitle = findAlias(title);
+      if (inTitle) return inTitle;
+      const inDescription = findAlias(description);
+      if (inDescription) return inDescription;
+      let path = '';
+      try { path = decodeURIComponent(new URL(url).pathname.replace(/[-_/]+/g, ' ')); } catch {}
+      return findAlias(path);
+    }
+    const categoryRules = [
+      ['战争冲突', /\b(war|conflict|airstrike|air strike|missile|invasion|ceasefire|military|troops?|bombing|bombs?|hostage|armed forces|drone strike|terror(?:ism|ist)?|battle|fighting|shelling)\b|战争|冲突|空袭|导弹|停火|军事|炮击|轰炸|交火|武装分子|حرب|صراع|هجوم|قصف|جنگ|전쟁|戦争|攻撃|guerre|conflicto|ataque|guerra|krieg|angriff|война|конфликт/i],
+      ['灾害救援', /\b(earthquake|quake|flood|wildfire|hurricane|cyclone|typhoon|tornado|tsunami|volcano|eruption|landslide|drought|heatwave|evacuation|disaster)\b|地震|洪水|洪灾|山火|野火|飓风|台风|龙卷风|海啸|火山|滑坡|干旱|高温|撤离|救灾|زلزال|فيضان|भूकंप|भूस्खलन|地震|洪水|山火|tremblement de terre|inundación|Überschwemmung|наводнение/i],
+      ['AI科技', /\b(artificial intelligence|generative ai|machine learning|ai model|robotics?|semiconductor|chipmaker|cybersecurity|software|open.source|tech(?:nology)?|data center|quantum computing)\b|人工智能|大模型|芯片|半导体|机器人|网络安全|开源|科技|कृत्रिम बुद्धिमत्ता|人工知能|intelligence artificielle/i],
+      ['商业经济', /\b(econom(?:y|ic|ics)|inflation|interest rates?|stock market|markets?|trade|tariffs?|oil prices?|bank(?:ing)?|recession|company|business|earnings|investment|currency|bitcoin|crypto(?:currency)?)\b|经济|通胀|利率|股市|市场|贸易|关税|油价|银行|衰退|企业|投资|汇率|क्रिप्टो|economía|marché|wirtschaft|рынок/i],
+      ['社会民生', /\b(health|hospital|public health|school|education|housing|crime|murder|shooting|protest|strike|immigration|rights|social security|pension|transport|public safety|court ruling|sentenced|sentencing)\b|卫生|医疗|医院|学校|教育|住房|犯罪|枪击|抗议|罢工|移民|人权|养老金|交通|公共安全|अस्पताल|salud|éducation|gesundheit|здравоохранение/i],
+      ['国际事务', /\b(president|prime minister|government|election|parliament|diplomatic|diplomacy|sanctions|summit|treaty|foreign minister|congress|supreme court|policy|minister|United Nations|UN Security Council|nato|referendum)\b|总统|总理|政府|选举|议会|外交|制裁|峰会|条约|国会|最高法院|政策|联合国|北约|公投|सरकार|चुनाव|gobierno|elección|gouvernement|élection|regierung|wahl|правительство/i]
+    ];
+    function classifyHeadline(text) {
+      for (const [categoryName, pattern] of categoryRules) if (pattern.test(text)) return categoryName;
+      return '';
+    }
+    function safeHttpUrl(value) {
+      try {
+        const url = new URL(value);
+        return ['https:', 'http:'].includes(url.protocol) ? url.href : '';
+      } catch { return ''; }
+    }
+    function stampDate(stamp) {
+      return new Date(Date.UTC(Number(stamp.slice(0, 4)), Number(stamp.slice(4, 6)) - 1,
+        Number(stamp.slice(6, 8)), Number(stamp.slice(8, 10)), Number(stamp.slice(10, 12))));
+    }
+    function quarterBatchStamps(hours = 4) {
+      const now = new Date();
+      const minute = Math.floor(now.getUTCMinutes() / 15) * 15 + 3;
+      let latest = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(),
+        now.getUTCHours(), minute, 0));
+      if (latest > now) latest = new Date(latest.getTime() - 15 * 60 * 1000);
+      return Array.from({ length: hours * 4 }, (_, i) => {
+        const d = new Date(latest.getTime() - i * 15 * 60 * 1000);
+        return `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}00`;
+      });
+    }
+    async function fetchGalBatch(stamp) {
+      const response = await fetch(`https://data.gdeltproject.org/gdeltv3/gal/${stamp}.gal.json.gz`, {
+        cache: 'no-cache', signal: AbortSignal.timeout(7000)
+      });
+      if (!response.ok) return null;
+      if (typeof DecompressionStream !== 'function') throw new Error('当前浏览器不支持 gzip 解压');
+      const stream = response.body.pipeThrough(new DecompressionStream('gzip'));
+      const text = await new Response(stream).text();
+      const items = text.split(/\r?\n/).filter(Boolean).slice(0, 5000).flatMap(line => {
+        try { return [JSON.parse(line)]; } catch { return []; }
+      });
+      return { stamp, time: stampDate(stamp).toISOString(), count: items.length, items };
+    }
+    async function fetchGalRssFallback() {
+      const response = await fetch('https://data.gdeltproject.org/gdeltv3/gal/feed.rss', {
+        cache: 'no-cache', signal: AbortSignal.timeout(15000)
+      });
+      if (!response.ok) throw new Error(`GDELT RSS HTTP ${response.status}`);
+      const xml = new DOMParser().parseFromString(await response.text(), 'application/xml');
+      if (xml.querySelector('parsererror')) throw new Error('GDELT RSS 格式无法读取');
+      const batchTime = Date.parse(xml.querySelector('lastBuildDate')?.textContent || '') || Date.now();
+      const items = [...xml.querySelectorAll('item')].slice(0, 8000).map(item => ({
+        title: item.querySelector('title')?.textContent?.trim() || '',
+        url: item.querySelector('link')?.textContent?.trim() || '',
+        date: item.querySelector('pubDate')?.textContent?.trim() || new Date(batchTime).toISOString(),
+        desc: item.querySelector('description')?.textContent?.trim() || '',
+        domain: (() => { try { return new URL(item.querySelector('link')?.textContent || '').hostname; } catch { return ''; } })()
+      })).filter(item => item.title && safeHttpUrl(item.url));
+      return { batches: [{ stamp: '', time: new Date(batchTime).toISOString(), count: items.length, items }], items };
+    }
+    async function fetchGdeltGal() {
+      const stamps = quarterBatchStamps(4);
+      const results = await Promise.allSettled(stamps.map(fetchGalBatch));
+      const batches = results
+        .filter(result => result.status === 'fulfilled' && result.value)
+        .map(result => result.value)
+        .sort((a, b) => Date.parse(a.time) - Date.parse(b.time));
+      if (batches.length) return { batches, items: batches.flatMap(batch => batch.items) };
+      // 批次文件暂缺时，退回 GDELT 的滚动 RSS 列表，不使用第三方代理。
+      return fetchGalRssFallback();
+    }
+    function toLiveNews(items) {
+      const byUrl = new Map();
+      for (const item of items) {
+        const title = String(item.title || '').replace(/\s+/g, ' ').trim();
+        const url = safeHttpUrl(item.url);
+        if (!title || !url) continue;
+        const description = String(item.desc || item.description || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+        const categoryName = classifyHeadline(`${title} ${description}`);
+        if (!categoryName) continue;
+        const parsedTime = Date.parse(item.date || item.pubDate || '');
+        const time = Number.isFinite(parsedTime) ? new Date(parsedTime).toISOString() : new Date().toISOString();
+        if (Date.now() - parsedTime > 48 * 60 * 60 * 1000 || parsedTime - Date.now() > 6 * 60 * 60 * 1000) continue;
+        const matchedPlace = findStoryPlace(title, description, url);
+        const source = String(item.outletName || item.domain || (() => { try { return new URL(url).hostname; } catch { return 'GDELT'; } })());
+        const itemKey = `${title.toLowerCase()}|${categoryName}|${matchedPlace?.region || ''}`;
+        const previous = byUrl.get(url);
+        const record = { title, url, description, time, source, categoryName, matchedPlace, itemKey };
+        if (!previous || Date.parse(time) > Date.parse(previous.time)) byUrl.set(url, record);
+      }
+      const grouped = new Map();
+      for (const record of byUrl.values()) {
+        const key = `${record.itemKey}|${record.url}`;
+        const placeMatch = record.matchedPlace;
+        const region = placeMatch?.region || '未定位';
+        const country = placeMatch?.country || '';
+        const lng = placeMatch?.lng ?? null, lat = placeMatch?.lat ?? null;
+        const id = `news-${stableHash(key)}`;
+        const ageMinutes = Math.max(0, Math.floor((Date.now() - Date.parse(record.time)) / 60000));
+        const row = {
+          id, title: record.title, region, country, lng, lat,
+          heat: Math.max(1000, 10000 - Math.min(9000, ageMinutes * 100)),
+          metricLabel: '报道年龄', metricText: relativeTime(record.time),
+          trend: '实时收录', category: record.categoryName,
+          summary: record.description || 'GDELT 当前提供报道标题、发布时间与原文链接。此处未生成 AI 摘要，也未对报道内容作事实核验。',
+          time: record.time, url: record.url, source: record.source,
+          continent: placeMatch?.continent || '', tags: [record.categoryName, record.source, placeMatch?.precision || '地点未识别'],
+          aliases: placeMatch?.names || [], isLive: true, locationPrecision: placeMatch?.precision || '地点未识别',
+          sourceType: 'GDELT GAL'
+        };
+        grouped.set(id, row);
+      }
+      return [...grouped.values()];
+    }
+    function stableHash(value) {
+      let hash = 2166136261;
+      for (let i = 0; i < value.length; i++) hash = Math.imul(hash ^ value.charCodeAt(i), 16777619);
+      return (hash >>> 0).toString(36);
+    }
+    function coordinateContinent(lng, lat) {
+      if (lat > 34 && lng > -15 && lng < 45) return '欧洲';
+      if (lat > 5 && lng >= 40 && lng <= 180) return '亚洲';
+      if (lat > -35 && lat < 37 && lng > -20 && lng < 52) return '非洲';
+      if (lat >= 0 && lng < -30 && lng > -170) return '北美洲';
+      if (lat <= 15 && lat > -57 && lng < -30 && lng > -85) return '南美洲';
+      if (lng > 95 && lng < 145 && lat > -15 && lat <= 5) return '亚洲';
+      if (lat < -10 && lng >= 112 && lng <= 180) return '大洋洲';
+      return '海域';
+    }
+    function nearestWaterRegion(lng, lat) {
+      if (lng > 20 && lng < 120 && lat < 30 && lat > -40) return '印度洋海域';
+      if (lng < -30 && lng > -100) return lat >= 0 ? '北大西洋海域' : '南大西洋海域';
+      if (lng > 120 || lng < -100) return lat >= 0 ? '北太平洋海域' : '南太平洋海域';
+      return lat >= 0 ? '北半球海域' : '南半球海域';
+    }
+    function latestGeometryPoint(event) {
+      const geometries = [...(event.geometry || [])].sort((a, b) => Date.parse(a.date) - Date.parse(b.date));
+      for (let i = geometries.length - 1; i >= 0; i--) {
+        const geometry = geometries[i];
+        let coords = geometry.coordinates;
+        while (Array.isArray(coords?.[0])) coords = coords[coords.length - 1];
+        const [lng, lat] = coords || [];
+        if (Number.isFinite(lng) && Number.isFinite(lat) && Math.abs(lng) <= 180 && Math.abs(lat) <= 90) {
+          return { lng, lat, time: geometry.date || event.closed || new Date().toISOString() };
+        }
+      }
+      return null;
+    }
+    function mapNasaEvents(data) {
+      const supportedCategories = new Set(['wildfires', 'severeStorms', 'volcanoes', 'floods', 'earthquakes',
+        'drought', 'landslides', 'seaLakeIce', 'tempExtremes', 'dustHaze']);
+      const rows = (data.events || []).flatMap(event => {
+        const categories = event.categories || [];
+        if (!categories.some(item => supportedCategories.has(item.id))) return [];
+        const point = latestGeometryPoint(event);
+        if (!point) return [];
+        const description = String(event.description || '').trim();
+        const placeMatch = findStoryPlace(`${event.title || ''} ${description}`, '', '');
+        const categoryNames = categories.map(item => item.title);
+        const continent = placeMatch?.continent || coordinateContinent(point.lng, point.lat);
+        const region = placeMatch?.region || (continent === '海域' ? nearestWaterRegion(point.lng, point.lat) : continent);
+        const country = placeMatch?.country || '';
+        const magnitude = event.geometry?.at(-1)?.magnitudeValue;
+        return [{
+          id: `nasa-${stableHash(event.id || event.title || String(point.time))}`,
+          title: event.title || 'NASA 追踪的自然事件', region, country,
+          lng: point.lng, lat: point.lat, heat: 5600,
+          metricLabel: '数据源', metricText: 'NASA 持续追踪',
+          trend: '持续监测', category: '灾害救援',
+          summary: description || `NASA EONET 将此事件列入公开自然事件目录。类别为 ${categoryNames.join('、') || '未分类'}。`,
+          time: point.time, url: safeHttpUrl(event.sources?.[0]?.url || event.link) || 'https://eonet.gsfc.nasa.gov/',
+          source: event.sources?.[0]?.id ? `NASA EONET · ${event.sources[0].id}` : 'NASA EONET',
+          continent,
+          tags: ['灾害救援', ...categoryNames], aliases: [], isLive: true,
+          locationPrecision: placeMatch?.precision || 'NASA 几何坐标', sourceType: 'NASA EONET',
+          magnitude: Number.isFinite(magnitude) ? magnitude : null
+        }];
+      });
+      return rows.sort((a, b) => Date.parse(b.time) - Date.parse(a.time)).slice(0, 50);
+    }
+    function mapUsEarthquakes(data) {
+      return (data.features || []).flatMap(feature => {
+        const properties = feature.properties || {};
+        const [lng, lat, depth] = feature.geometry?.coordinates || [];
+        const magnitude = Number(properties.mag);
+        const eventTimestamp = Date.parse(properties.time);
+        if (!Number.isFinite(lng) || !Number.isFinite(lat) || !Number.isFinite(magnitude) ||
+            !Number.isFinite(eventTimestamp) || magnitude < 4.2 || !safeHttpUrl(properties.url)) return [];
+        const title = properties.title || `地震 M${magnitude.toFixed(1)}`;
+        const placeMatch = findStoryPlace(title, '', '');
+        const time = new Date(eventTimestamp).toISOString();
+        return [{
+          id: `usgs-${feature.id || stableHash(title)}`,
+          title, region: placeMatch?.region || properties.place || '震中附近',
+          country: placeMatch?.country || '', lng, lat, heat: Math.min(10000, Math.round(3800 + magnitude * 850)),
+          metricLabel: '震级', metricText: `M${magnitude.toFixed(1)}`,
+          trend: '实时监测', category: '灾害救援',
+          summary: `USGS 记录到震级 M${magnitude.toFixed(1)} 的地震，震源深度 ${Number.isFinite(depth) ? `${depth} 公里` : '未提供'}。时间为 ${time}。`,
+          time, url: properties.url, source: 'USGS Earthquake Hazards Program',
+          continent: placeMatch?.continent || coordinateContinent(lng, lat),
+          tags: ['地震', `M${magnitude.toFixed(1)}`, 'USGS 实时数据'], aliases: [],
+          isLive: true, locationPrecision: 'USGS 震中坐标', sourceType: 'USGS'
+        }];
+      });
+    }
+    async function fetchJson(url, timeoutMs = 10000) {
+      const response = await fetch(url, { cache: 'no-cache', signal: AbortSignal.timeout(timeoutMs) });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return response.json();
+    }
+    function setDataStatus(mode, text, updated = '') {
+      const badge = $('#dataStatus');
+      badge.dataset.mode = mode;
+      $('#statusText').textContent = text;
+      $('#dataUpdated').textContent = updated;
+    }
+    let refreshingLiveData = false;
+    async function refreshLiveData() {
+      if (refreshingLiveData) return;
+      refreshingLiveData = true;
+      const refreshButton = $('#refreshData');
+      refreshButton.setAttribute('aria-busy', 'true');
+      refreshButton.disabled = true;
+      setDataStatus('loading', '同步公开数据', '正在更新…');
+      try {
+      const requests = await Promise.allSettled([
+        fetchGdeltGal(),
+        fetchJson('https://eonet.gsfc.nasa.gov/api/v3/events?status=open&limit=150'),
+        fetchJson('https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_day.geojson')
+      ]);
+      const available = [];
+      const rows = [];
+      if (requests[0].status === 'fulfilled') {
+        liveBatches = requests[0].value.batches || [];
+        rows.push(...toLiveNews(requests[0].value.items || []));
+        available.push('GDELT');
+      } else liveBatches = [];
+      if (requests[1].status === 'fulfilled') {
+        rows.push(...mapNasaEvents(requests[1].value));
+        available.push('NASA');
+      }
+      if (requests[2].status === 'fulfilled') {
+        rows.push(...mapUsEarthquakes(requests[2].value));
+        available.push('USGS');
+      }
+      liveSources = available;
+      liveMode = available.length > 0;
+      if (liveMode) {
+        // 保留最新的可读条目，避免大量新闻导致密集地图点位拖慢交互。
+        hotspots = rows.sort((a, b) => Date.parse(b.time) - Date.parse(a.time)).slice(0, 120);
+        const gdeltTime = liveBatches.map(batch => Date.parse(batch.time)).filter(Number.isFinite).sort((a, b) => b - a)[0];
+        const usgsTime = requests[2].status === 'fulfilled' ? Number(requests[2].value.metadata?.generated) : NaN;
+        const nasaTimes = requests[1].status === 'fulfilled'
+          ? (requests[1].value.events || []).map(event => latestGeometryPoint(event)?.time).filter(Boolean).map(Date.parse).filter(Number.isFinite)
+          : [];
+        const nasaTime = nasaTimes.length ? Math.max(...nasaTimes) : NaN;
+        const updateTime = gdeltTime || usgsTime || nasaTime || Date.now();
+        liveLastUpdated = updateTime;
+        const lagMinutes = Math.max(0, Math.floor((Date.now() - updateTime) / 60000));
+        const freshness = lagMinutes < 2 ? '刚刚' : `${lagMinutes} 分钟前`;
+        const gdeltDelayed = Number.isFinite(gdeltTime) && (Date.now() - gdeltTime) > 30 * 60 * 1000;
+        const mode = available.length === 3 && !gdeltDelayed ? 'live' : 'partial';
+        const statusText = gdeltDelayed ? `GDELT 延迟 ${lagMinutes}分` : `LIVE · ${available.length} 源`;
+        const sourceFreshness = [
+          Number.isFinite(gdeltTime) ? `GDELT ${relativeTime(new Date(gdeltTime).toISOString())}` : '',
+          Number.isFinite(nasaTime) ? `NASA ${relativeTime(new Date(nasaTime).toISOString())}` : '',
+          Number.isFinite(usgsTime) ? `USGS ${relativeTime(new Date(usgsTime).toISOString())}` : ''
+        ].filter(Boolean);
+        $('#dataUpdated').title = sourceFreshness.join(' · ') || '公开源最近更新时间';
+        setDataStatus(mode, statusText,
+          `${freshness} · ${new Date(updateTime).toISOString().slice(11, 16)} UTC`);
+        $('#footerNotice').textContent = `${available.join('、')} 提供公开实时记录。新闻地图位置按标题地名近似匹配，详情含原始来源链接。`;
+        $('.stat:nth-child(2) .stat-label').textContent = '最新热点地区';
+        $('#sort').options[0].textContent = '按来源指标';
+        $('#sort').options[1].textContent = '按采集时间';
+        $('#sort').value = 'latest';
+      } else {
+        hotspots = demoHotspots;
+        liveMode = false;
+        liveLastUpdated = null;
+        setDataStatus('demo', 'DEMO · 实时源不可用', '模拟数据');
+        $('#footerNotice').textContent = '当前网络无法访问实时数据源，地图显示模拟示例。请联网后点刷新，示例不代表真实新闻。';
+        $('.stat:nth-child(2) .stat-label').textContent = '最高热度地区';
+        $('#sort').options[0].textContent = '按热度';
+        $('#sort').options[1].textContent = '按时间';
+        $('#sort').value = 'heat';
+      }
+      if (detail.open) detail.close();
+      applyFilters();
+      } catch {
+        liveBatches = [];
+        liveSources = [];
+        liveMode = false;
+        hotspots = demoHotspots;
+        setDataStatus('demo', 'DEMO · 实时源暂不可用', '模拟数据');
+        $('#footerNotice').textContent = '读取实时数据时发生错误，当前显示模拟示例。请联网后点刷新，示例不代表真实新闻。';
+        $('.stat:nth-child(2) .stat-label').textContent = '最高热度地区';
+        $('#sort').options[0].textContent = '按热度';
+        $('#sort').options[1].textContent = '按时间';
+        $('#sort').value = 'heat';
+        applyFilters();
+      } finally {
+        refreshingLiveData = false;
+        refreshButton.removeAttribute('aria-busy');
+        refreshButton.disabled = false;
+      }
+    }
+    $('#refreshData').addEventListener('click', refreshLiveData);
+    function updateClock() {
+      const now = new Date();
+      $('#clock').dateTime = now.toISOString();
+      $('#clock').innerHTML = `<span class="date">${localDate(now)} &nbsp;</span>${localTime(now)}:${pad(now.getSeconds())}`;
+      $('#year').textContent = now.getFullYear();
+    }
+    const trendStyles = {
+      '暴涨': ['surge', 'growth'], '升温': ['rising', 'up-right'],
+      '平稳': ['stable', 'minus'], '降温': ['cooling', 'down']
+    };
+    function trendChip(trend) {
+      const [style, symbol] = trendStyles[trend] || ['stable', 'clock'];
+      return `<span class="trend ${style}">${icon(symbol)}${escapeHTML(trend)}</span>`;
+    }
+    const heatLabel = row => `<span class="heat" title="${escapeHTML(row.metricLabel || '演示热度')}">${icon('fire')}${escapeHTML(row.metricText || fmt(row.heat))}</span>`;
+    const typeChip = row => `<span class="type-chip" data-type="${escapeHTML(row.category)}">${escapeHTML(row.category)}</span>`;
+
+    let category = '全部';
+    let searchResults = [];
+    let visible = [];
+    let selected = null;
+    let map = null;
+    let chart = null;
+    let mapError = false;
+    let chartLoading = true;
+    const markers = new Map();
+    const cards = new Map();
+    const detail = $('#detail');
+    const rankList = $('#rankList');
+    const mapPanel = $('#mapPanel');
+    const tip = $('#mapTip');
+    const atlas = $('#atlas');
+    const searchInput = $('#search');
+
+    // world-atlas 用 TopoJSON 共享相邻国家的边界。解码为 ECharts 支持的 GeoJSON。
+    function toGeoJSON(topology) {
+      const { scale, translate } = topology.transform;
+      const arcs = topology.arcs.map(arc => {
+        let x = 0, y = 0;
+        return arc.map(([dx, dy]) => {
+          x += dx;
+          y += dy;
+          return [x * scale[0] + translate[0], y * scale[1] + translate[1]];
+        });
+      });
+      const ring = ids => {
+        const points = [];
+        ids.forEach(id => {
+          // 负索引表示反向使用弧段，接合处只保留一个端点。
+          const arc = id < 0 ? arcs[~id].slice().reverse() : arcs[id];
+          if (points.length) points.pop();
+          for (const point of arc) points.push(point);
+        });
+        return points;
+      };
+      const polygon = rings => rings.map(ring);
+      // 这份底图的俄远东与斐济外环跨过日界线，将弧段在 ±180° 处截断后分别闭合。
+      function splitDateLine(rings) {
+        const outer = rings[0];
+        const parts = [[]];
+        for (let i = 0; i < outer.length; i++) {
+          const [x, y] = outer[i];
+          if (i && Math.abs(x - outer[i - 1][0]) > 180) {
+            const [px, py] = outer[i - 1];
+            const edge = Math.sign(px) * 180;
+            const span = x + 2 * edge - px;
+            const lat = span ? py + (y - py) * (edge - px) / span : py;
+            parts[parts.length - 1].push([edge, lat]);
+            parts.push([[-edge, lat]]);
+          }
+          parts[parts.length - 1].push(outer[i]);
+        }
+        if (parts.length === 1) return [rings];
+        const last = parts.pop();
+        parts[0] = last.concat(parts[0].slice(1));
+        return parts.map(points => [[...points, points[0]]]);
+      }
+      const features = topology.objects.countries.geometries
+        .filter(g => g.properties.name !== 'Antarctica' && g.arcs)
+        .map(g => ({
+          type: 'Feature', properties: g.properties,
+          geometry: g.type === 'Polygon'
+            ? { type: 'Polygon', coordinates: polygon(g.arcs) }
+            : { type: 'MultiPolygon', coordinates: g.arcs.map(polygon).flatMap(splitDateLine) }
+        }));
+      return { type: 'FeatureCollection', features };
+    }
+
+    // 轻微收拢高纬度地区。地图和热点共用同一投影，缩放后通过 convertToPixel 重新定位。
+    function parallelScale(lat) {
+      const t = lat / 90;
+      return 1 - .16 * t ** 2 - .08 * t ** 4;
+    }
+    const projection = {
+      project: ([lng, lat]) => [lng * parallelScale(lat), -lat],
+      unproject: ([x, y]) => [x / parallelScale(y), -y]
+    };
+    function landPattern() {
+      const tile = document.createElement('canvas');
+      tile.width = tile.height = 4;
+      const ctx = tile.getContext('2d');
+      ctx.fillStyle = '#133154';
+      ctx.fillRect(0, 0, 4, 4);
+      ctx.fillStyle = '#26527e';
+      ctx.fillRect(1, 1, 1, 1);
+      return { image: tile, repeat: 'repeat' };
+    }
+    function geoBox() {
+      const w = atlas.clientWidth, h = atlas.clientHeight;
+      const compact = w < 700;
+      const width = Math.min(compact ? w * .97 : Math.min(w * .94, w - 110), (h - 42) * 2.42);
+      const height = Math.min(h - (compact ? 100 : 62), width / (compact ? 1.92 : 2.18));
+      return { width, height, left: (w - width) / 2, top: (h - height) / 2 + (compact ? 0 : 10) };
+    }
+    // 地图与排行共用空状态，避免把“当前分类无结果”误判为整张地图都没有。
+    function renderEmptyState(box) {
+      const elsewhere = searchResults.length > 0;
+      const external = !elsewhere && !!searchInput.value.trim();
+      const message = elsewhere ? `其他分类中有 ${searchResults.length} 条匹配热点`
+        : external ? '地图上没有匹配的热点' : '暂无热点数据';
+      box.innerHTML = `<span>${message}</span>
+        <div class="empty-actions">
+          ${elsewhere || external ? `<button class="primary">${external ? `去百度搜索 ${icon('external')}` : '查看全部分类'}</button>` : ''}
+          <button class="text-link">清除筛选</button>
+        </div>`;
+      const primary = box.querySelector('.primary');
+      if (primary) primary.onclick = external ? submitQuery : () => {
+        category = '全部';
+        applyFilters(searchResults);
+      };
+      box.querySelector('.text-link').onclick = resetFilters;
+    }
+    function showMapState() {
+      const box = $('#mapState');
+      const mapped = visible.filter(hasCoordinates).length;
+      box.hidden = !!map && mapped > 0;
+      if (mapError) {
+        box.innerHTML = '<span>地图加载失败，请检查网络</span><button class="text-link">重试</button>';
+        box.querySelector('button').onclick = () => window.echarts ? initMap() : location.reload();
+      } else if (!map) {
+        box.textContent = '正在加载世界地图…';
+      } else if (!visible.length) {
+        renderEmptyState(box);
+      } else if (!mapped) {
+        box.textContent = `找到 ${visible.length} 条报道，但暂未识别到可标注的地点。按回车可前往百度搜索。`;
+      } else box.replaceChildren();
+      if (!map) $('#zoomIn').disabled = $('#zoomOut').disabled = true;
+      $('#resetMap').disabled = !map;
+    }
+    function loadBackupCharts() {
+      // 与主站使用同一版本与校验值。加载失败也允许列表独立工作。
+      return new Promise(resolve => {
+        const script = document.createElement('script');
+        script.src = 'https://unpkg.com/echarts@5.6.0/dist/echarts.min.js';
+        script.integrity = $('#echartsCDN').integrity;
+        script.crossOrigin = 'anonymous';
+        script.onload = script.onerror = resolve;
+        document.head.append(script);
+      });
+    }
+    async function loadGeography() {
+      // 两个 CDN 均允许 file:// 页面跨域读取，不从本地 fetch 文件。
+      for (const origin of ['https://cdn.jsdelivr.net/npm', 'https://unpkg.com']) {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 12000);
+        try {
+          const response = await fetch(`${origin}/world-atlas@2.0.2/countries-50m.json`, { signal: controller.signal });
+          if (response.ok) return toGeoJSON(await response.json());
+        } catch {
+          // 首选 CDN 不可用时继续尝试备用节点。
+        } finally {
+          clearTimeout(timeout);
+        }
+      }
+      throw new Error('无法读取世界地图');
+    }
+    async function initMap() {
+      mapError = false;
+      showMapState();
+      try {
+        if (!window.echarts) throw new Error('ECharts 未加载');
+        echarts.registerMap('worldAtlas', await loadGeography());
+        map = echarts.init($('#geo'), null, { renderer: 'canvas' });
+        map.setOption({
+          animation: false,
+          geo: {
+            map: 'worldAtlas', projection, ...geoBox(),
+            boundingCoords: [[-180, 84], [180, -57]],
+            zoom: 1, scaleLimit: { min: .8, max: 6 }, roam: false,
+            silent: true, selectedMode: false, label: { show: false },
+            itemStyle: { areaColor: landPattern(), borderColor: '#305a86', borderWidth: .75 },
+            emphasis: { disabled: true }
+          }
+        });
+        map.on('georoam', positionMarkers);
+        renderMarkers();
+      } catch {
+        if (map) map.dispose();
+        map = null;
+        mapError = true;
+      }
+      showMapState();
+    }
+
+    const locationOf = row => !row.country || row.region === row.country ? row.region : `${row.country} · ${row.region}`;
+    const hasCoordinates = row => Number.isFinite(row.lng) && Number.isFinite(row.lat);
+    const pixel = row => map.convertToPixel({ geoIndex: 0 }, [row.lng, row.lat]);
+    function showTip(row) {
+      if (!map || detail.open || !hasCoordinates(row)) return;
+      const [x, y] = pixel(row);
+      tip.innerHTML = `
+        <div class="subtle flex items-center gap-1">${icon('pin')}${escapeHTML(locationOf(row))}</div>
+        <div class="tip-title">${escapeHTML(row.title)}</div>
+        <div class="flex items-center justify-between">${heatLabel(row)}${trendChip(row.trend)}</div>`;
+      tip.hidden = false;
+      const left = clamp(x - tip.offsetWidth / 2, 10, atlas.clientWidth - tip.offsetWidth - 10);
+      const above = y - tip.offsetHeight - 23;
+      tip.style.left = `${left}px`;
+      tip.style.top = `${above > 8 ? above : Math.min(y + 23, atlas.clientHeight - tip.offsetHeight - 8)}px`;
+    }
+    function hideTip() { tip.hidden = true; }
+    function renderMarkers() {
+      hideTip();
+      markers.clear();
+      const layer = $('#points');
+      layer.replaceChildren();
+      if (!map) return;
+      visible.filter(hasCoordinates).forEach((row, i) => {
+        const button = document.createElement('button');
+        button.className = `marker${row.heat >= 8000 || row.sourceCount > 1 ? ' pulse' : ''}`;
+        button.style.setProperty('--lag', `${-(i * .67) % 2.9}s`);
+        button.setAttribute('aria-label', `${locationOf(row)}，${row.title}，${row.metricText || `热度 ${row.heat}`}，${row.trend}`);
+        button.setAttribute('aria-haspopup', 'dialog');
+        button.innerHTML = `<i class="core"></i><span class="city">${escapeHTML(row.region)}</span>`;
+        button.addEventListener('pointerenter', event => { if (event.pointerType !== 'touch') showTip(row); });
+        button.addEventListener('pointerleave', hideTip);
+        button.addEventListener('focus', () => { if (button.matches(':focus-visible')) showTip(row); });
+        button.addEventListener('blur', hideTip);
+        button.addEventListener('click', () => openDetail(row, true));
+        markers.set(row.id, button);
+        layer.append(button);
+      });
+      positionMarkers();
+    }
+    function positionMarkers() {
+      if (!map) return;
+      const w = atlas.clientWidth, h = atlas.clientHeight;
+      const zoom = map.getOption().geo[0].zoom;
+      atlas.classList.toggle('zoomed', zoom > 1.01);
+      $('#zoomIn').disabled = zoom >= 5.99;
+      $('#zoomOut').disabled = zoom <= .801;
+      const scale = clamp(w / 1160, .54, 1.18);
+      const mappedRows = visible.filter(hasCoordinates);
+      const points = mappedRows.map(row => pixel(row));
+      const labels = [];
+      const limit = zoom >= 1.8 ? mappedRows.length : w < 620 ? 0 : w < 900 ? 5 : 9;
+      mappedRows.forEach((row, i) => {
+        const marker = markers.get(row.id);
+        if (!marker) return;
+        const [x, y] = points[i];
+        const size = clamp(row.heat / 700, 4, 20) * scale;
+        marker.hidden = x < 0 || x > w || y < 0 || y > h;
+        marker.style.left = `${x}px`;
+        marker.style.top = `${y}px`;
+        marker.style.setProperty('--size', `${size}px`);
+        // 相邻城市间距有时小于按钮直径。只收窄点击范围，保留真实坐标和热度大小。
+        let hit = 32;
+        points.forEach(([px, py], index) => {
+          if (index !== i && Math.abs(px - x) < hit && Math.abs(py - y) < hit) {
+            hit = Math.min(hit, Math.hypot(px - x, py - y));
+          }
+        });
+        marker.style.setProperty('--hit', `${Math.max(2, hit)}px`);
+        marker.classList.toggle('active', row === selected);
+        // 按热度优先显示城市名，避免文字互相重叠或盖住周围的热点。
+        const half = row.region.length * 6.5 + 6, cy = y + size / 2 + 15;
+        const overlap = labels.some(box => Math.abs(x - box.x) < half + box.half && Math.abs(cy - box.y) < 22)
+          || points.some(([px, py], index) => i !== index && Math.abs(px - x) < half + 9 && Math.abs(py - cy) < 17);
+        const display = row === selected || (!overlap && (i < limit || visible.length <= 3) && x > half && x < w - half && cy < h - 10);
+        marker.querySelector('.city').hidden = !display;
+        if (display) labels.push({ x, y: cy, half });
+      });
+    }
+
+    // 缩放、拖动均由 geoRoam 更新坐标系，使按钮和国界使用一致的变换。
+    function roam(options) {
+      if (!map) return;
+      hideTip();
+      map.dispatchAction({ type: 'geoRoam', componentType: 'geo', geoIndex: 0, ...options });
+    }
+    function zoomBy(factor) {
+      if (!map) return;
+      const active = selected && !markers.get(selected.id)?.hidden;
+      const [originX, originY] = active ? pixel(selected) : [atlas.clientWidth / 2, atlas.clientHeight / 2];
+      roam({ zoom: factor, originX, originY });
+    }
+    function resetMap() {
+      if (!map) return;
+      hideTip();
+      map.setOption({ geo: { center: null, zoom: 1, ...geoBox() } });
+      positionMarkers();
+    }
+    // 小屏触摸点位时，适当放宽命中范围，密集区域取距离最近的事件。
+    function nearestPoint(event) {
+      const bounds = atlas.getBoundingClientRect();
+      const x = event.clientX - bounds.left, y = event.clientY - bounds.top;
+      let nearest = null, distance = 20;
+      visible.filter(hasCoordinates).forEach(row => {
+        const [px, py] = pixel(row), d = Math.hypot(px - x, py - y);
+        if (d < distance && !markers.get(row.id)?.hidden) {
+          nearest = row;
+          distance = d;
+        }
+      });
+      return nearest;
+    }
+    let drag = null, dragged = false, touchStart = null;
+    atlas.addEventListener('pointerdown', event => {
+      dragged = false;
+      // 手机上浏览器会把 click 吸附到相邻按钮。保留实际落点，用于区分加沙、开罗等相邻城市。
+      touchStart = event.pointerType === 'touch' && event.isPrimary ? event : null;
+      if (!map || event.button !== 0 || !event.isPrimary || event.target.closest('.marker')) return;
+      if (event.pointerType === 'touch' && !atlas.classList.contains('zoomed') && !mapPanel.classList.contains('expanded')) return;
+      atlas.setPointerCapture(event.pointerId);
+      drag = { x: event.clientX, y: event.clientY, id: event.pointerId, distance: 0 };
+    });
+    atlas.addEventListener('pointermove', event => {
+      if (event.pointerId !== drag?.id) return;
+      const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
+      drag.distance += Math.hypot(dx, dy);
+      drag.x = event.clientX;
+      drag.y = event.clientY;
+      const [cx, cy] = map.convertToPixel({ geoIndex: 0 }, [5, 14]);
+      const w = atlas.clientWidth, h = atlas.clientHeight;
+      const z = map.getOption().geo[0].zoom;
+      const rx = w * z * .4, ry = h * z * .4;
+      roam({ dx: clamp(cx + dx, w / 2 - rx, w / 2 + rx) - cx, dy: clamp(cy + dy, h / 2 - ry, h / 2 + ry) - cy });
+    });
+    atlas.addEventListener('lostpointercapture', () => {
+      dragged = (drag?.distance || 0) > 5;
+      drag = null;
+    });
+    atlas.addEventListener('pointercancel', () => { touchStart = null; });
+    atlas.addEventListener('click', event => {
+      const point = touchStart;
+      touchStart = null;
+      if (!map || dragged || event.detail === 0 || (!point && event.pointerType !== 'touch')) return;
+      const row = nearestPoint(point || event);
+      if (row) {
+        event.stopPropagation();
+        openDetail(row, true);
+      }
+    }, true);
+    atlas.addEventListener('wheel', event => {
+      if (!map || !mapPanel.classList.contains('expanded') || event.ctrlKey) return;
+      event.preventDefault();
+      const bounds = atlas.getBoundingClientRect();
+      roam({ zoom: event.deltaY < 0 ? 1.15 : 1 / 1.15, originX: event.clientX - bounds.left, originY: event.clientY - bounds.top });
+    }, { passive: false });
+    $('#zoomIn').onclick = () => zoomBy(1.4);
+    $('#zoomOut').onclick = () => zoomBy(1 / 1.4);
+    $('#resetMap').onclick = resetMap;
+    function toggleMap() {
+      const expanded = mapPanel.classList.toggle('expanded');
+      const button = $('#expand');
+      button.setAttribute('aria-pressed', expanded);
+      button.title = expanded ? '退出全屏' : '全屏地图';
+      button.setAttribute('aria-label', button.title);
+      button.innerHTML = icon(expanded ? 'shrink' : 'expand');
+      for (const el of [$('.skip-link'), $('.topbar'), $('.stats-grid'), $('.analysis-grid'), $('footer')]) el.inert = expanded;
+      hideTip();
+    }
+    $('#expand').onclick = toggleMap;
+    function setSelected(row) {
+      selected = row;
+      for (const [id, card] of cards) {
+        const active = id === row.id;
+        card.classList.toggle('active', active);
+        card.querySelector('.rank-main').setAttribute('aria-pressed', active);
+      }
+      positionMarkers();
+    }
+    function revealCard(row) {
+      const card = cards.get(row.id);
+      if (!card) return;
+      // 只滚动排行容器，避免点击地图后整个页面突然跳走。
+      const top = card.offsetTop - (rankList.clientHeight - card.offsetHeight) / 2;
+      rankList.scrollTo({ top, behavior: scrollMode() });
+    }
+    function locateOnMap(row) {
+      setSelected(row);
+      if (!map || !hasCoordinates(row)) {
+        openDetail(row);
+        return;
+      }
+      const [x, y] = pixel(row), w = atlas.clientWidth, h = atlas.clientHeight;
+      if (x < 55 || x > w - 55 || y < 65 || y > h - 60) roam({ dx: w / 2 - x, dy: h / 2 - y });
+      mapPanel.scrollIntoView({ behavior: scrollMode(), block: 'nearest' });
+      markers.get(row.id).focus({ preventScroll: true });
+      showTip(row);
+    }
+    function renderList() {
+      const list = visible.slice();
+      if ($('#sort').value === 'latest') list.sort((a, b) => Date.parse(b.time) - Date.parse(a.time));
+      cards.clear();
+      rankList.replaceChildren();
+      rankList.scrollTop = 0;
+      $('#rankCount').textContent = list.length;
+      if (!list.length) {
+        rankList.innerHTML = '<div class="empty" role="listitem"></div>';
+        renderEmptyState(rankList.firstElementChild);
+        rankList.firstElementChild.insertAdjacentHTML('afterbegin', icon('search'));
+        return;
+      }
+      list.forEach((row, index) => {
+        const card = document.createElement('article');
+        card.className = `rank-card reveal${row === selected ? ' active' : ''}`;
+        card.style.animationDelay = `${Math.min(index, 4) * 40}ms`;
+        card.setAttribute('role', 'listitem');
+        card.innerHTML = `
+          <button class="rank-main flex items-center" aria-pressed="${row === selected}" title="在地图上定位 · ${escapeHTML(row.title)}">
+            <span class="rank-index">${pad(index + 1)}</span>
+            <span class="flex-1 min-w-0">
+              <span class="rank-title block truncate">${escapeHTML(row.title)}</span>
+              <span class="rank-meta flex items-center">
+                ${typeChip(row)}
+                <span class="inline-flex items-center gap-1">${icon('pin')}${escapeHTML(row.region)}</span>
+                <time datetime="${escapeHTML(row.time)}" title="${absoluteTime(row.time)}">${relativeTime(row.time)}</time>
+              </span>
+            </span>
+            <span class="rank-value">${heatLabel(row)}${trendChip(row.trend)}</span>
+          </button>
+          <button class="details-link" title="查看详情" aria-label="查看${escapeHTML(row.region)}热点详情" aria-haspopup="dialog">${icon('right')}</button>`;
+        card.querySelector('.rank-main').onclick = () => locateOnMap(row);
+        card.querySelector('.details-link').onclick = () => openDetail(row);
+        cards.set(row.id, card);
+        rankList.append(card);
+      });
+      if (selected) revealCard(selected);
+    }
+
+    function sourceLink(row) {
+      // 真实数据接入后也只允许打开 HTTP(S) 来源。
+      try {
+        const url = new URL(row.url);
+        if (!['https:', 'http:'].includes(url.protocol)) return '';
+        return `<a class="source-link flex items-center justify-between gap-3" target="_blank" rel="noopener noreferrer"
+          href="${escapeHTML(url.href)}">${escapeHTML(row.source)}${icon('external')}</a>`;
+      } catch { return ''; }
+    }
+    function openDetail(row, fromMap = false) {
+      hideTip();
+      setSelected(row);
+      if (fromMap) revealCard(row);
+      const tags = (row.tags || [row.category, row.region]).map(t => `<span class="tag"># ${escapeHTML(t)}</span>`).join('');
+      $('#detailContent').innerHTML = `
+        ${typeChip(row)}
+        <h3 id="detailTitle">${escapeHTML(row.title)}</h3>
+        <div class="drawer-meta flex flex-wrap items-center">
+          <span class="inline-flex items-center gap-1">${icon('pin')}${escapeHTML(locationOf(row))}</span>
+          <time class="inline-flex items-center gap-1" datetime="${escapeHTML(row.time)}">${icon('clock')}${absoluteTime(row.time)}</time>
+        </div>
+        <div class="drawer-heat flex items-center justify-between">
+          <div class="flex items-center gap-3"><span class="subtle">热度值</span>${heatLabel(row)}</div>${trendChip(row.trend)}
+        </div>
+        <h4 class="drawer-subhead">${icon('spark')}${row.isLive ? '来源摘要' : '事件摘要'}</h4>
+        <p class="summary">${escapeHTML(row.summary)}</p>
+        <h4 class="drawer-subhead">相关标签</h4><div class="flex flex-wrap gap-2">${tags}</div>
+        <h4 class="drawer-subhead">相关来源</h4>${sourceLink(row)}
+        <p class="drawer-note">${row.isLive
+          ? `${escapeHTML(row.source || '公开数据源')}。${escapeHTML(row.locationPrecision || '地点未识别')}。标题与坐标由公开源或关键词匹配生成，未进行人工核验，请打开原始链接确认。`
+          : '这是用于界面预览的模拟事件与摘要，不代表当前新闻或真实热度。'}</p>`;
+      detail.showModal();
+      detail.scrollTop = 0;
+    }
+    $('#closeDetail').onclick = () => detail.close();
+    detail.addEventListener('click', event => {
+      if (event.target !== detail) return;
+      const rect = detail.getBoundingClientRect();
+      if (event.clientX < rect.left || event.clientY < rect.top) detail.close();
+    });
+    detail.addEventListener('close', hideTip);
+    $('#showInList').onclick = () => {
+      detail.close();
+      if (mapPanel.classList.contains('expanded')) toggleMap();
+      revealCard(selected);
+      $('#ranking').scrollIntoView({ behavior: scrollMode(), block: 'start' });
+      cards.get(selected.id).querySelector('.rank-main').focus({ preventScroll: true });
+    };
+
+    // 数字变化平滑过渡，重复搜索时取消上一次计数动画。
+    const counts = new WeakMap();
+    function countTo(el, value) {
+      const previous = Number(el.textContent.replace(/,/g, '')) || 0;
+      cancelAnimationFrame(counts.get(el));
+      if (previous === value || reduceMotion.matches) {
+        el.textContent = fmt(value);
+        return;
+      }
+      const t0 = performance.now();
+      function step(t) {
+        const p = clamp((t - t0) / 560, 0, 1);
+        el.textContent = fmt(Math.round(previous + (value - previous) * (1 - (1 - p) ** 3)));
+        if (p < 1) counts.set(el, requestAnimationFrame(step));
+      }
+      counts.set(el, requestAnimationFrame(step));
+    }
+    // 概览卡片中的微型折线为示意装饰，带坐标与数值的趋势图由下方历史数据驱动。
+    function initSparklines() {
+      const lines = [
+        [35, 31, 32, 23, 27, 16, 19, 25, 24, 15, 17, 9, 12, 4],
+        [34, 33, 26, 29, 18, 24, 20, 9, 17, 22, 14, 16, 7, 4],
+        [37, 32, 34, 23, 29, 28, 21, 22, 12, 17, 19, 11, 14, 5],
+        [36, 34, 26, 28, 20, 23, 17, 19, 24, 16, 13, 16, 8, 6]
+      ];
+      $$('.sparkline').forEach((svg, i) => {
+        const d = lines[i].map((v, n) => `${n ? 'L' : 'M'}${n * 8 + 3} ${v}`).join(' ');
+        svg.innerHTML = `
+          <defs><linearGradient id="spark${i}" x1="0" y1="0" x2="0" y2="1">
+            <stop stop-color="currentColor" stop-opacity=".32"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/>
+          </linearGradient></defs>
+          <path d="${d} V48 H3Z" fill="url(#spark${i})"/>
+          <path d="${d}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`;
+      });
+    }
+    function updateStats() {
+      const today = localDate(new Date());
+      countTo($('#total'), visible.length);
+      countTo($('#today'), visible.filter(row => localDate(new Date(row.time)) === today).length);
+      countTo($('#continents'), new Set(visible.map(row => row.continent).filter(Boolean)).size);
+      const region = liveMode
+        ? (visible.filter(hasCoordinates).sort((a, b) => Date.parse(b.time) - Date.parse(a.time))[0]?.region || visible[0]?.region || '—')
+        : (visible[0]?.region || '—');
+      $('#hottest').textContent = region;
+      $('#hottest').classList.toggle('long-name', region.length > 3);
+      $$('.sparkline').forEach(svg => { svg.style.opacity = visible.length ? 1 : .1; });
+    }
+
+    // 只有实时源全部不可用时才显示这组演示曲线，并在图表标题中明确标识。
+    const historyRatios = [
+      .62, .58, .61, .69, .65, .71, .76, .72, .66, .7, .74, .68, .81, .84, .78,
+      .69, .73, .81, .83, .76, .85, .74, .69, .67, .78, .74, .9, .82, .89, 1
+    ];
+    function historyFor(rows, hours) {
+      const count = hours * 4;
+      if (liveMode) {
+        const known = new Map(liveBatches.map(batch => [batch.stamp, batch]));
+        return quarterBatchStamps(hours).reverse().map(stamp => {
+          const date = stampDate(stamp);
+          const batch = known.get(stamp);
+          return { label: `${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}`, value: batch ? batch.count : null };
+        });
+      }
+      const now = new Date();
+      const base = rows.reduce((sum, row) => sum + row.heat, 0);
+      const factors = historyRatios.slice(-count);
+      return factors.map((factor, i) => {
+        const offset = factors.length - 1 - i;
+        const date = new Date(now.getTime() - offset * 15 * 60 * 1000);
+        const variation = 0.08 * Math.sin((date.getTime() / 900000) + i);
+        return { label: `${pad(date.getHours())}:${pad(date.getMinutes())}`, value: Math.round(base * (factor + variation)) };
+      });
+    }
+    function renderChart() {
+      const hours = Number($('#period').value);
+      const data = historyFor(visible, hours);
+      const validValues = data.filter(item => Number.isFinite(item.value)).map(item => item.value);
+      const current = validValues.at(-1);
+      const previous = validValues.at(-2);
+      const delta = previous ? (current - previous) / previous * 100 : 0;
+      const title = liveMode ? '全球新闻收录趋势' : '模拟热度趋势';
+      $('#trendTitle span').textContent = title;
+      $('#dailyLabel').textContent = liveMode ? '最近采集批次报道数' : '演示示例累计热度';
+      $('#dailyHeat').textContent = Number.isFinite(current) ? fmt(current) : '—';
+      $('#dailyDeltaLabel').textContent = liveMode ? '较上一批次' : '较上一采样';
+      $('#dailyDelta').textContent = Number.isFinite(previous) ? `${delta > 0 ? '+' : ''}${delta.toFixed(1)}%` : '—';
+      $('#dailyDelta').style.color = delta >= 0 ? 'var(--glow)' : 'var(--mint)';
+      $('#trendChart').setAttribute('aria-label', `近 ${hours} 小时${title}。${data.map(d => `${d.label} ${d.value ?? '暂无批次'}`).join('，')}`);
+      const message = $('#chartState');
+      const hasChartData = data.some(item => Number.isFinite(item.value));
+      message.hidden = !!chart && hasChartData;
+      message.textContent = chartLoading ? '正在加载趋势图…' : !chart ? '图表库加载失败，请刷新页面'
+        : liveMode && !hasChartData ? '新闻采集批次暂不可用，地图数据仍会显示。'
+          : !liveMode ? '实时源不可用，当前显示模拟曲线。' : '暂无新闻采集记录';
+      if (!chart) return;
+      // 切换时间范围前清除旧的悬停索引，避免沿用上一组曲线的数据点。
+      chart.dispatchAction({ type: 'hideTip' });
+      if (!hasChartData) { chart.clear(); return; }
+      const narrow = chart.getWidth() < 390;
+      const step = Math.max(1, Math.ceil((data.length - 1) / (narrow ? 5 : 7)));
+      chart.setOption({
+        animation: !reduceMotion.matches, animationDuration: 540, animationDurationUpdate: 320,
+        grid: { top: 30, left: 4, right: 22, bottom: 18, containLabel: true },
+        textStyle: { fontFamily: '"Segoe UI","Microsoft YaHei",sans-serif' },
+        tooltip: {
+          trigger: 'axis', confine: true, backgroundColor: '#101e34', borderColor: '#2d5076',
+          textStyle: { color: '#edf6ff', fontSize: 13 },
+          axisPointer: { type: 'line', lineStyle: { color: '#4da8dc', type: 'dashed' } },
+          formatter: points => {
+            const point = points?.[0];
+            if (!point || !Number.isFinite(point.value)) return '';
+            return `${escapeHTML(point.axisValue)} &nbsp; 收录报道 &nbsp; <b>${fmt(point.value)}</b>`;
+          }
+        },
+        xAxis: {
+          type: 'category', boundaryGap: false, data: data.map(d => d.label),
+          axisLine: { show: false }, axisTick: { show: false },
+          axisLabel: { color: '#8ca2c0', fontSize: 11, margin: 15, interval: i => i === data.length - 1 || ((i % step === 0) && data.length - 1 - i >= Math.max(1, step - 1)) }
+        },
+        yAxis: {
+          type: 'value', scale: true, splitNumber: 4,
+          splitLine: { lineStyle: { color: '#21324c', type: 'dashed' } },
+          axisLabel: { fontSize: 11, color: '#8ca2c0', margin: 13, formatter: v => fmt(v) }
+        },
+        series: [{
+          name: liveMode ? '报道收录数' : '演示热度', type: 'line', smooth: .32, connectNulls: false, data: data.map(d => d.value),
+          showSymbol: true, symbol: 'circle', symbolSize: 6,
+          itemStyle: { color: '#0c1729', borderColor: '#48c7ff', borderWidth: 2 },
+          lineStyle: { color: '#38bdf8', width: 3, shadowBlur: 9, shadowColor: '#169ae055' },
+          areaStyle: { color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+            { offset: 0, color: '#189eee70' }, { offset: 1, color: '#0f65cf05' }
+          ]) }
+        }]
+      });
+    }
+    // 先检索全图，再按分类筛选。支持“中东 战争”这样分开输入的多个关键词。
+    const normalize = value => String(value ?? '').normalize('NFKC').toLowerCase();
+    function searchAll(query) {
+      const terms = normalize(query).trim().split(/\s+/).filter(Boolean);
+      if (!terms.length) return hotspots;
+      return hotspots.filter(row => {
+        const fields = [row.title, row.region, row.country, row.country + row.region, row.continent, row.category, row.summary, ...(row.tags || [])].map(normalize);
+        const aliases = (row.aliases || []).map(normalize);
+        // 英文地名按单词前缀匹配，避免搜索 AI 时误命中 Ukraine 等地名。
+        return terms.every(term => fields.some(text => text.includes(term))
+          || aliases.some(name => /[a-z]/.test(term)
+            ? name.split(/\s+/).some(word => word.startsWith(term))
+            : name.includes(term)));
+      });
+    }
+    // 所有视图使用同一个筛选结果，排序下拉框只改变排行顺序。
+    function applyFilters(results = searchAll(searchInput.value)) {
+      searchResults = results;
+      const sortByTime = $('#sort').value === 'latest';
+      visible = searchResults.filter(row => category === '全部' || row.category === category)
+        .sort((a, b) => sortByTime ? Date.parse(b.time) - Date.parse(a.time) : b.heat - a.heat);
+      selected = null;
+      $$('.category').forEach(button => button.setAttribute('aria-pressed', button.textContent === category));
+      $('#clearSearch').hidden = !searchInput.value;
+      $('.shortcut').hidden = !!searchInput.value;
+      const action = searchInput.value.trim() && !results.length ? '去百度搜索' : '搜索';
+      $('#submitSearch').title = action;
+      $('#submitSearch').setAttribute('aria-label', action);
+      renderList();
+      updateStats();
+      renderMarkers();
+      showMapState();
+      renderChart();
+      if (map && visible.some(row => hasCoordinates(row) && markers.get(row.id)?.hidden)) resetMap();
+    }
+    function resetFilters() {
+      category = '全部';
+      searchInput.value = '';
+      applyFilters();
+    }
+    // 提交查询时，若热点列表和地图都找不到可定位结果，就交给百度继续搜索。
+    let composing = false;
+    function submitQuery() {
+      const query = searchInput.value.trim();
+      if (composing || !query) return;
+      const results = searchAll(query);
+      if (!results.length || !results.some(hasCoordinates)) {
+        const destination = new URL('https://www.baidu.com/s');
+        destination.searchParams.set('wd', query);
+        window.location.assign(destination.href);
+        return;
+      }
+      if (!results.some(row => row.category === category)) category = '全部';
+      applyFilters(results);
+      searchInput.blur();
+      if (visible.length === 1 && map && hasCoordinates(visible[0])) {
+        setSelected(visible[0]);
+        revealCard(visible[0]);
+      } else if (visible.length === 1) {
+        openDetail(visible[0]);
+      }
+      mapPanel.scrollIntoView({ behavior: scrollMode(), block: 'nearest' });
+    }
+    $$('.category').forEach(button => {
+      button.onclick = () => { category = button.textContent; applyFilters(); };
+    });
+    $('#searchForm').addEventListener('submit', event => {
+      event.preventDefault();
+      submitQuery();
+    });
+    searchInput.addEventListener('compositionstart', () => { composing = true; });
+    searchInput.addEventListener('compositionend', () => {
+      composing = false;
+      applyFilters();
+    });
+    searchInput.addEventListener('input', event => {
+      if (!composing && !event.isComposing) applyFilters();
+    });
+    $('#clearSearch').onclick = () => {
+      searchInput.value = '';
+      applyFilters();
+      searchInput.focus();
+    };
+    $('#sort').onchange = renderList;
+    $('#period').onchange = renderChart;
+    document.addEventListener('keydown', event => {
+      if (detail.open || event.isComposing) return;
+      if (event.key === 'Escape') {
+        hideTip();
+        if (mapPanel.classList.contains('expanded')) toggleMap();
+      }
+      if (event.key === '/' && !event.ctrlKey && !event.metaKey && !event.altKey &&
+          !event.target.matches('input, select, textarea') && !mapPanel.classList.contains('expanded')) {
+        event.preventDefault();
+        searchInput.focus();
+      }
+    });
+    const resizeObserver = new ResizeObserver(entries => {
+      for (const entry of entries) {
+        if (entry.target === atlas && map) {
+          hideTip();
+          map.resize();
+          map.setOption({ geo: geoBox() });
+          positionMarkers();
+        } else if (entry.target === $('#trendChart') && chart) {
+          chart.resize();
+          renderChart();
+        }
+      }
+    });
+    // 外部 ECharts 脚本带 defer，在 DOMContentLoaded 时已完成加载。
+    document.addEventListener('DOMContentLoaded', async () => {
+      updateClock();
+      setInterval(updateClock, 1000);
+      setInterval(() => {
+        $$('.rank-meta time').forEach(t => { t.textContent = relativeTime(t.dateTime); });
+        updateStats();
+        renderChart();
+      }, 60000);
+      setInterval(() => { void refreshLiveData(); }, 15 * 60 * 1000);
+      initSparklines();
+      applyFilters();
+      void refreshLiveData();
+      if (!window.echarts) await loadBackupCharts();
+      if (window.echarts) chart = echarts.init($('#trendChart'));
+      chartLoading = false;
+      renderChart();
+      initMap();
+      resizeObserver.observe(atlas);
+      resizeObserver.observe($('#trendChart'));
+    });
+  </script>
+</body>
+</html>
